@@ -167,6 +167,18 @@ func EventInjectionBlocked(tc TraceContext, score float64, pattern string) Senti
 	return ev
 }
 
+// EventRequestBlocked reports a request blocked for a cause other than injection.
+func EventRequestBlocked(tc TraceContext, reasons, missingFields, formatErrors []string) SentinelEvent {
+	ev := newEvent(tc, "request_blocked", "warning", "security", map[string]interface{}{
+		"reasons":        reasons,
+		"missing_fields": missingFields,
+		"format_errors":  formatErrors,
+	})
+	ev.Status = "blocked"
+	ev.ActionTaken = "request_blocked"
+	return ev
+}
+
 func EventOutputValidated(tc TraceContext, status, actionTaken string) SentinelEvent {
 	sev := "info"
 	if status == "SANITIZED" {

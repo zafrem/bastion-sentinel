@@ -14,6 +14,7 @@ const (
 	EventInputValidated    EventType = "input_validated"
 	EventInjectionBlocked  EventType = "injection_blocked"
 	EventInjectionDetected EventType = "injection_detected"
+	EventRequestBlocked    EventType = "request_blocked" // blocked for a cause other than injection
 	EventOutputValidated   EventType = "output_validated"
 	EventPIIPrevented      EventType = "pii_re_emergence_prevented"
 	EventContentFiltered   EventType = "content_filtered"

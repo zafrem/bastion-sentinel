@@ -22,6 +22,7 @@ func TestEventSamples(t *testing.T) {
 		"EventPipelineRoutingDecided": {EventPipelineRoutingDecided(tc, "full", "input_validated")},
 		"EventInjectionDetected":      {EventInjectionDetected(tc, 0.8, []string{"ignore_instructions"})},
 		"EventInjectionBlocked":       {EventInjectionBlocked(tc, 0.9, "ignore_instructions")},
+		"EventRequestBlocked":         {EventRequestBlocked(tc, []string{reasonMetadataInvalid}, []string{"context_id"}, nil)},
 		"EventOutputValidated":        {EventOutputValidated(tc, string(types.OutputStatusPassed), ""), EventOutputValidated(tc, string(types.OutputStatusSanitized), ""), EventOutputValidated(tc, string(types.OutputStatusBlocked), ""), EventOutputValidated(tc, string(types.OutputStatusWarning), "")},
 		"EventPIIPrevented":           {EventPIIPrevented(tc, []string{"email"}, 1)},
 		"EventExceptionApplied":       {EventExceptionApplied(tc, []string{"EXC-1"})},

@@ -313,19 +313,10 @@ func (s *REST) handleValidate(w http.ResponseWriter, r *http.Request) {
 		req.RequestID,
 	)
 	tc.Profile = resp.Profile
-	if resp.Status == types.StatusBlocked {
-		s.pub.Publish(EventInjectionBlocked(tc, resp.PromptCheck.RiskScore, strings.Join(resp.PromptCheck.MatchedPatterns, ",")))
+	for _, ev := range newVerdict(resp).events(tc) {
+		s.pub.Publish(ev)
 		s.hm.Fire(hooks.Event{
-			Type: hooks.EventInjectionBlocked, RequestID: req.RequestID,
-			TenantID: req.Metadata["tenant_id"], TraceID: tc.TraceID, SpanID: tc.SpanID,
-			Profile: resp.Profile,
-			Data:    map[string]interface{}{"score": resp.PromptCheck.RiskScore},
-			Ctx:     r.Context(),
-		})
-	} else if resp.PromptCheck.RiskScore > 0.3 {
-		s.pub.Publish(EventInjectionDetected(tc, resp.PromptCheck.RiskScore, resp.PromptCheck.MatchedPatterns))
-		s.hm.Fire(hooks.Event{
-			Type: hooks.EventInjectionDetected, RequestID: req.RequestID,
+			Type: hooks.EventType(ev.EventType), RequestID: req.RequestID,
 			TenantID: req.Metadata["tenant_id"], TraceID: tc.TraceID, SpanID: tc.SpanID,
 			Profile: resp.Profile,
 			Data:    map[string]interface{}{"score": resp.PromptCheck.RiskScore},
@@ -807,7 +798,7 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 
 	// Scan each retrieved document for indirect injection.
 	docFindings := make([]documentFinding, 0, len(req.RetrievedDocuments))
-	docBlocked := false
+	verdict := newVerdict(queryResp)
 	for i, doc := range req.RetrievedDocuments {
 		docResp := val.Validate(types.ValidateRequest{
 			RequestID: fmt.Sprintf("%s-doc-%d", req.RequestID, i),
@@ -815,11 +806,9 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 			Metadata:  req.Metadata,
 			Options:   opts,
 		})
-		if docResp.PromptCheck.RiskScore > 0.3 || docResp.Status == types.StatusBlocked {
+		verdict.addDocument(docResp)
+		if docResp.PromptCheck.RiskScore > suspicionScore || docResp.Status == types.StatusBlocked {
 			blocked := docResp.Status == types.StatusBlocked
-			if blocked {
-				docBlocked = true
-			}
 			docFindings = append(docFindings, documentFinding{
 				Index:     i,
 				RiskScore: docResp.PromptCheck.RiskScore,
@@ -839,25 +828,20 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 	)
 	tc.Profile = queryResp.Profile
 
-	finalStatus := queryResp.Status
-	if docBlocked {
-		finalStatus = types.StatusBlocked
-	}
-
 	// Honey-token input detection: check query against orchestrator-supplied refs.
 	for _, ref := range req.HoneyTokenRefs {
 		if ref != "" && strings.Contains(req.Query, ref) {
 			s.pub.Publish(EventHoneyTokenReferenced(tc, "", ref))
-			if finalStatus != types.StatusBlocked {
-				finalStatus = types.StatusBlocked
-			}
+			verdict.block(reasonHoneyToken)
 		}
 	}
 
-	if finalStatus == types.StatusBlocked {
-		s.pub.Publish(EventInjectionBlocked(tc, queryResp.PromptCheck.RiskScore, strings.Join(queryResp.PromptCheck.MatchedPatterns, ",")))
-	} else if queryResp.PromptCheck.RiskScore > 0.3 || len(docFindings) > 0 {
-		s.pub.Publish(EventInjectionDetected(tc, queryResp.PromptCheck.RiskScore, queryResp.PromptCheck.MatchedPatterns))
+	for _, ev := range verdict.events(tc) {
+		s.pub.Publish(ev)
+	}
+	finalStatus := queryResp.Status
+	if verdict.blocked {
+		finalStatus = types.StatusBlocked
 	}
 	s.pub.Publish(EventInputValidated(tc, queryResp.PromptCheck.RiskScore, "contextual"))
 	s.pub.Publish(EventPipelineRoutingDecided(tc, "contextual", "input_validated"))

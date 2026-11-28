@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"strings"
 	"sync"
 	"time"
 
@@ -218,21 +217,10 @@ func (g *GRPC) Validate(ctx context.Context, req *sentinelv1.ValidateRequest) (*
 	}
 	tc.RequestID = resp.RequestID
 	tc.Profile = resp.Profile
-	if resp.Status == types.StatusBlocked {
-		g.pub.Publish(EventInjectionBlocked(tc, resp.PromptCheck.RiskScore, strings.Join(resp.PromptCheck.MatchedPatterns, ",")))
+	for _, ev := range newVerdict(resp).events(tc) {
+		g.pub.Publish(ev)
 		g.hm.Fire(hooks.Event{
-			Type:      hooks.EventInjectionBlocked,
-			RequestID: resp.RequestID,
-			TenantID:  tc.TenantID,
-			Profile:   resp.Profile,
-			TraceID:   tc.TraceID,
-			SpanID:    tc.SpanID,
-			Data:      map[string]interface{}{"score": resp.PromptCheck.RiskScore},
-		})
-	} else if resp.PromptCheck.RiskScore > 0.3 {
-		g.pub.Publish(EventInjectionDetected(tc, resp.PromptCheck.RiskScore, resp.PromptCheck.MatchedPatterns))
-		g.hm.Fire(hooks.Event{
-			Type:      hooks.EventInjectionDetected,
+			Type:      hooks.EventType(ev.EventType),
 			RequestID: resp.RequestID,
 			TenantID:  tc.TenantID,
 			Profile:   resp.Profile,
@@ -277,8 +265,8 @@ func (g *GRPC) ValidateInputStream(stream sentinelv1.SentinelService_ValidateInp
 		tc := traceFromGRPCCtx(stream.Context())
 		tc.RequestID = resp.RequestID
 		tc.Profile = resp.Profile
-		if resp.Status == types.StatusBlocked {
-			g.pub.Publish(EventInjectionBlocked(tc, resp.PromptCheck.RiskScore, strings.Join(resp.PromptCheck.MatchedPatterns, ",")))
+		for _, ev := range newVerdict(resp).events(tc) {
+			g.pub.Publish(ev)
 		}
 		g.pub.Publish(EventInputValidated(tc, resp.PromptCheck.RiskScore, "stream"))
 
