@@ -328,7 +328,7 @@ func (s *REST) handleValidate(w http.ResponseWriter, r *http.Request) {
 			Ctx:     r.Context(),
 		})
 	}
-	s.pub.Publish(EventInputValidated(tc, resp.PromptCheck.RiskScore, "full"))
+	s.pub.Publish(EventInputValidated(tc, resp.Status, resp.PromptCheck.RiskScore, "full"))
 	if len(resp.ExceptionsApplied) > 0 {
 		s.pub.Publish(EventExceptionApplied(tc, resp.ExceptionsApplied))
 	}
@@ -851,7 +851,7 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 	if verdict.blocked {
 		finalStatus = types.StatusBlocked
 	}
-	s.pub.Publish(EventInputValidated(tc, queryResp.PromptCheck.RiskScore, "contextual"))
+	s.pub.Publish(EventInputValidated(tc, finalStatus, queryResp.PromptCheck.RiskScore, "contextual"))
 	s.pub.Publish(EventPipelineRoutingDecided(tc, "contextual", "input_validated"))
 
 	s.log.Info("validate_contextual",

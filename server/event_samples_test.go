@@ -18,7 +18,7 @@ import (
 func TestEventSamples(t *testing.T) {
 	tc := TraceContext{TraceID: "contract-sentinel", SpanID: "span-1", TenantID: "tenant-a", UserID: "user-1", RequestID: "request-1"}
 	samples := map[string][]SentinelEvent{
-		"EventInputValidated":         {EventInputValidated(tc, 0.1, "full")},
+		"EventInputValidated":         {EventInputValidated(tc, types.StatusPassed, 0.1, "full")},
 		"EventPipelineRoutingDecided": {EventPipelineRoutingDecided(tc, "full", "input_validated")},
 		"EventInjectionDetected":      {EventInjectionDetected(tc, 0.8, []string{"ignore_instructions"})},
 		"EventInjectionBlocked":       {EventInjectionBlocked(tc, 0.9, "ignore_instructions")},

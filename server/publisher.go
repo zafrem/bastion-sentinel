@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
+	"github.com/zafrem/bastion-sentinel/types"
 )
 
 const (
@@ -129,12 +131,17 @@ func newEvent(tc TraceContext, eventType, severity, category string, data map[st
 	}
 }
 
-func EventInputValidated(tc TraceContext, injectionScore float64, pipelineDecision string) SentinelEvent {
+// EventInputValidated records an input check and how it ended. A blocked request also raises the event that says why
+// (injection_blocked or request_blocked), which is the one counted as a block, so this one stays informational.
+func EventInputValidated(tc TraceContext, outcome types.Status, injectionScore float64, pipelineDecision string) SentinelEvent {
 	ev := newEvent(tc, "input_validated", "info", "operational", map[string]interface{}{
 		"injection_score":   injectionScore,
 		"pipeline_decision": pipelineDecision,
 	})
-	ev.Status = "passed"
+	ev.Status = strings.ToLower(string(outcome))
+	if outcome == types.StatusBlocked {
+		ev.ActionTaken = "request_blocked"
+	}
 	return ev
 }
 

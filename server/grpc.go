@@ -236,7 +236,7 @@ func (g *GRPC) Validate(ctx context.Context, req *sentinelv1.ValidateRequest) (*
 			Data:      map[string]interface{}{"score": resp.PromptCheck.RiskScore},
 		})
 	}
-	g.pub.Publish(EventInputValidated(tc, resp.PromptCheck.RiskScore, "grpc"))
+	g.pub.Publish(EventInputValidated(tc, resp.Status, resp.PromptCheck.RiskScore, "grpc"))
 	g.pub.Publish(EventPipelineRoutingDecided(tc, "grpc", "input_validated"))
 	g.hm.Fire(hooks.Event{
 		Type:      hooks.EventInputValidated,
@@ -275,7 +275,7 @@ func (g *GRPC) ValidateInputStream(stream sentinelv1.SentinelService_ValidateInp
 		for _, ev := range newVerdict(resp).events(tc) {
 			g.pub.Publish(ev)
 		}
-		g.pub.Publish(EventInputValidated(tc, resp.PromptCheck.RiskScore, "stream"))
+		g.pub.Publish(EventInputValidated(tc, resp.Status, resp.PromptCheck.RiskScore, "stream"))
 
 		if err := stream.Send(toProtoResponse(resp)); err != nil {
 			return err
