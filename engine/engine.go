@@ -98,10 +98,14 @@ func (e *inputEngine) Validate(req types.ValidateRequest) types.ValidateResponse
 	normalized := norm.NFC.String(req.Query)
 
 	tenant, user := req.Metadata["tenant_id"], req.Metadata["user_id"]
-	promptResult := e.promptDetector.DetectExcept(normalized, func(id string) (string, bool) {
+	detect, checkMetadata := e.promptDetector.DetectExcept, e.metadataValidator.Validate
+	if req.Document {
+		detect, checkMetadata = e.promptDetector.DetectDocumentExcept, e.metadataValidator.ValidateDocument
+	}
+	promptResult := detect(normalized, func(id string) (string, bool) {
 		return allowed("sentinel.in:"+id, tenant, user)
 	})
-	metaResult := e.metadataValidator.Validate(req.Metadata, req.Query)
+	metaResult := checkMetadata(req.Metadata, req.Query)
 
 	status := types.StatusPassed
 	if promptResult.Status == types.StatusBlocked || metaResult.Status == types.StatusBlocked {

@@ -497,6 +497,20 @@ The batch response always returns HTTP 200; inspect each `result.Status`.
 
 ---
 
+## Retrieved documents
+
+`POST /v1/validate/input/contextual` takes the documents retrieved for a query in `retrieved_documents` and scans
+each for injection. A document may hold up to **50,000 characters** (a query: 10,000); a longer one blocks the
+request, reported as `document_rejected`. The whole request body may not exceed 1 MB.
+
+A document is checked from end to end. The built-in rules read all of it. The scorer reads it in overlapping pieces
+(10,000 characters, or 4,000 with `ml_model.backend: llm`), and the highest score counts, so signs far apart in a
+long document do not add up. With a language model that means about one call for every 3,500 characters of each
+document, made one after another: a 50,000-character document takes about 15. Sentinel must answer within 15 seconds,
+so with a slow model keep documents shorter. If the model fails once, the rest of that document is scored without it.
+
+---
+
 ## Honey-token references
 
 `POST /v1/validate/input/contextual` and `POST /v1/validate/output/mapped` accept `honey_token_refs`: decoy values,

@@ -69,7 +69,7 @@ func (cv *CachedValidator) Flush() error {
 	return cv.cache.Flush()
 }
 
-// cacheKey hashes the NFC-normalised query and all metadata fields except
+// cacheKey hashes the kind of text, the NFC-normalised query and all metadata fields except
 // "timestamp" (timestamps vary per request but do not affect the verdict
 // within the 5-minute TTL / ±1-hour freshness window).
 func cacheKey(req types.ValidateRequest) string {
@@ -84,6 +84,12 @@ func cacheKey(req types.ValidateRequest) string {
 	sort.Strings(keys)
 
 	var sb strings.Builder
+	// The same text is judged differently as a query and as a retrieved document.
+	if req.Document {
+		sb.WriteString("document\x00")
+	} else {
+		sb.WriteString("query\x00")
+	}
 	sb.WriteString(query)
 	sb.WriteByte('\n')
 	for _, k := range keys {

@@ -128,7 +128,7 @@ func TestBlockEvents_SuspicionSurvivesAnotherBlock(t *testing.T) {
 }
 
 func TestBlockEvents_Contextual(t *testing.T) {
-	long := strings.Repeat("quarterly figures. ", 600)
+	long := strings.Repeat("quarterly figures. ", 3000) // more than a document may hold
 	cases := []struct {
 		name       string
 		query      string

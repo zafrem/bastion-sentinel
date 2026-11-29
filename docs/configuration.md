@@ -172,7 +172,8 @@ rules that only hint at an attack, such as a mention of the topic.
 Rules are matched against the query as sent and against decoded or normalised views of it: base64, hex
 and URL-encoded text (up to two layers), text with invisible characters removed, and full-width letters
 folded to ASCII. A match inside decoded text is reported as `decoded(base64)` etc. in `method`. Only the
-first 64 KiB of a query is scanned.
+first 64 KiB of a query is scanned, and up to eight encoded fragments in each pass; a retrieved document is
+scanned whole, and every encoded fragment in it is decoded.
 
 ### `prompt_injection.ml_model`
 
@@ -193,7 +194,8 @@ injection attempt. It returns `{"injection": true|false, "score": 0..1}`; the bo
 final score is `max(heuristic, model)`, so the model only adds detections. If the model is unreachable, too
 slow or answers off-format, the query is scored by the rules and the heuristic and `method` contains
 `ml-unavailable`; when the rules already blocked, the model is not called (`ml-skipped`). Only the first
-4 000 characters are sent to the model, and the query text leaves Sentinel for `endpoint`. An invalid
+4 000 characters of a query are sent to the model; a retrieved document is sent whole, in overlapping pieces of that
+size (see "Retrieved documents" in the API reference), and the query text leaves Sentinel for `endpoint`. An invalid
 `backend`, `provider`, or a missing `endpoint`/`model` stops startup, and on `SIGHUP` keeps the previous
 configuration.
 
@@ -212,7 +214,8 @@ metadata_validation:
   enabled: false
 ```
 
-Injection detection and the size limits (query of at most 10,000 characters, metadata of at most 4 KB) still apply.
+Injection detection and the size limits (query of at most 10,000 characters, retrieved document of at most 50,000,
+metadata of at most 4 KB) still apply.
 Leave the checks on when more than one person can reach Sentinel: without them, requests need not say who sent
 them. A policy profile can set `enabled` for its own tenants, but a request chooses its tenant, so keep the base and
 default profile as strict as your least trusted caller needs.

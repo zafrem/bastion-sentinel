@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	maxJudgedRunes = 4000    // longer queries are judged on their first part only
+	maxJudgedRunes = 4000    // longer queries are judged on their first part only; documents are sent in pieces
 	maxReplyBytes  = 1 << 16 // a judge reply larger than this is refused
 	defaultTimeout = 8 * time.Second
 	defaultCache   = 1000
@@ -69,6 +69,12 @@ func NewLLMScorer(cfg config.MLModelConfig) (*LLMScorer, error) {
 		cache:  newVerdictCache(size),
 	}, nil
 }
+
+// Reads is the number of characters of a text the model is shown; see maxJudgedRunes.
+func (s *LLMScorer) Reads() int { return maxJudgedRunes }
+
+// Fallback is the scorer that answers when the model cannot.
+func (s *LLMScorer) Fallback() Scorer { return s.floor }
 
 // Costly tells the detector this scorer is slow, so it can be skipped when the rules have
 // already decided.

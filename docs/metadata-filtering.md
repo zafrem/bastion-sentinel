@@ -83,7 +83,7 @@ Field format rules                ← per-field: regex pattern, min/max length, 
 Business rules                    ← timestamp bounds, reserved identifier check
     │
     ▼
-Payload size limits               ← query ≤ 10,000 chars; metadata ≤ 4 KB
+Payload size limits               ← query ≤ 10,000 chars (retrieved document ≤ 50,000); metadata ≤ 4 KB
     │
     ▼
 types.MetadataCheckResult{ Status, MissingFields, FormatErrors }
@@ -336,6 +336,7 @@ Size limits run after business rules and are applied uniformly regardless of fie
 | Subject | Limit | Error message |
 |---|---|---|
 | `query` (Unicode rune count) | 10,000 runes | `"query: exceeds maximum length of 10000 characters"` |
+| retrieved document (Unicode rune count) | 50,000 runes | `"document: exceeds maximum length of 50000 characters"` |
 | Entire `metadata` map (byte sum of all keys + values) | 4,096 bytes | `"metadata: total payload exceeds 4KB limit"` |
 
 The query rune count uses `utf8.RuneCountInString` so that multi-byte Korean and other CJK characters each count as a single unit. The metadata byte limit uses raw `len(string)` (UTF-8 byte length).

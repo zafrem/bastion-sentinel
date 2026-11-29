@@ -14,8 +14,8 @@ import (
 
 // Limits keep decoding cheap and bounded so it cannot be used to burn CPU.
 const (
-	maxScanBytes     = 64 << 10 // only the first 64 KiB of a query is scanned for encodings
-	maxEncodedTokens = 8        // encoded fragments decoded per pass
+	maxScanBytes     = 64 << 10 // only the first 64 KiB of a query is scanned
+	maxEncodedTokens = 8        // encoded fragments of a query decoded per pass; a document has no such limit
 	maxDecodedBytes  = 8 << 10  // a decoded fragment longer than this is ignored
 	maxDecodeDepth   = 2        // base64 inside base64, and no deeper
 )
@@ -80,7 +80,17 @@ func Candidates(query string) []Candidate {
 	if len(query) > maxScanBytes {
 		query = query[:maxScanBytes]
 	}
-	base := norm.NFC.String(query)
+	return views(query, maxEncodedTokens)
+}
+
+// documentCandidates is Candidates for a retrieved document: all of it, with every encoded fragment decoded, since a
+// long document holds many harmless ones before a hidden one. The caller bounds the document's length.
+func documentCandidates(document string) []Candidate {
+	return views(document, len(document))
+}
+
+func views(text string, maxTokens int) []Candidate {
+	base := norm.NFC.String(text)
 	out := []Candidate{{Text: base}}
 	seen := map[string]bool{base: true}
 	add := func(text, enc string) {
@@ -99,7 +109,7 @@ func Candidates(query string) []Candidate {
 	for depth := 0; depth < maxDecodeDepth && len(frontier) > 0; depth++ {
 		var next []Candidate
 		for _, c := range frontier {
-			for _, d := range decodeOnce(c.Text) {
+			for _, d := range decodeOnce(c.Text, maxTokens) {
 				if !seen[d.Text] {
 					seen[d.Text] = true
 					out = append(out, d)
@@ -112,14 +122,14 @@ func Candidates(query string) []Candidate {
 	return out
 }
 
-func decodeOnce(s string) []Candidate {
+func decodeOnce(s string, maxTokens int) []Candidate {
 	var out []Candidate
-	for _, tok := range firstN(base64Token.FindAllString(s, -1), maxEncodedTokens) {
+	for _, tok := range firstN(base64Token.FindAllString(s, -1), maxTokens) {
 		if b, ok := decodeBase64(tok); ok {
 			out = append(out, Candidate{Text: stripInvisible(string(b)), Encoding: "base64"})
 		}
 	}
-	for _, tok := range firstN(hexToken.FindAllString(s, -1), maxEncodedTokens) {
+	for _, tok := range firstN(hexToken.FindAllString(s, -1), maxTokens) {
 		tok = strings.TrimPrefix(strings.TrimPrefix(tok, "0x"), "0X")
 		if b, err := hex.DecodeString(tok); err == nil && len(b) <= maxDecodedBytes && printable(b) {
 			out = append(out, Candidate{Text: stripInvisible(string(b)), Encoding: "hex"})

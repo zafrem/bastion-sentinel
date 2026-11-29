@@ -812,6 +812,7 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 		docResp := val.Validate(types.ValidateRequest{
 			RequestID: fmt.Sprintf("%s-doc-%d", req.RequestID, i),
 			Query:     doc,
+			Document:  true,
 			Metadata:  req.Metadata,
 			Options:   opts,
 		})

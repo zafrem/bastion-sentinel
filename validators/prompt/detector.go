@@ -81,15 +81,30 @@ func (d *Detector) Detect(query string) types.PromptCheckResult {
 // ignored when scoring (it is still reported as ExemptedPatterns). exempt may
 // be nil.
 func (d *Detector) DetectExcept(query string, exempt func(patternID string) (exceptionID string, ok bool)) types.PromptCheckResult {
+	return d.detect(query, false, exempt)
+}
+
+// DetectDocumentExcept is DetectExcept for a retrieved document, which may be longer than a query. All of it is
+// checked, up to types.MaxDocumentRunes; what is longer fails the size check anyway.
+func (d *Detector) DetectDocumentExcept(document string, exempt func(patternID string) (exceptionID string, ok bool)) types.PromptCheckResult {
+	return d.detect(firstRunes(document, types.MaxDocumentRunes), true, exempt)
+}
+
+func (d *Detector) detect(text string, document bool, exempt func(patternID string) (exceptionID string, ok bool)) types.PromptCheckResult {
 	// With detection switched off, no rule runs and no model is asked; the result says so.
 	if !d.cfg.Enabled {
 		return types.PromptCheckResult{Status: types.StatusPassed, Method: "disabled"}
 	}
 
-	// Rules run on the query as sent and on every decoded or normalised view of it
+	// Rules run on the text as sent and on every decoded or normalised view of it
 	// (base64, hex, URL-encoding, invisible characters, full-width forms), so hiding
 	// an attack does not hide it from the rules.
-	cands := Candidates(query)
+	var cands []Candidate
+	if document {
+		cands = documentCandidates(text)
+	} else {
+		cands = Candidates(text)
+	}
 	normalized := cands[0].Text
 
 	var matched []string
@@ -160,13 +175,10 @@ func (d *Detector) DetectExcept(query string, exempt func(patternID string) (exc
 		// A slow (model-backed) scorer is skipped once the rules have already blocked.
 		if c, slow := d.scorer.(ml.Costly); slow && c.Costly() && rScore >= d.cfg.Scoring.BlockThreshold {
 			activeMethods = append(activeMethods, "ml-skipped")
-		} else if score, err := d.scorer.Score(normalized); err == nil {
-			mlScore = score
-			activeMethods = append(activeMethods, "ml")
 		} else {
-			// The rules above still decide; say that the model could not be used.
+			score, method := d.modelScore(normalized, document, rScore)
 			mlScore = score
-			activeMethods = append(activeMethods, "ml-unavailable")
+			activeMethods = append(activeMethods, method)
 		}
 	}
 
@@ -185,6 +197,64 @@ func (d *Detector) DetectExcept(query string, exempt func(patternID string) (exc
 		ExemptedPatterns: exemptedPatterns,
 		ExceptionIDs:     exceptionIDs,
 	}
+}
+
+// bounded is a scorer that reads only so much of a text at a time; fallible, one with something to fall back on.
+type bounded interface{ Reads() int }
+type fallible interface{ Fallback() ml.Scorer }
+
+// modelScore asks the scorer about a text and says how that went. A query is asked about at once. A document is asked
+// about one stretch at a time, so that a scorer with a limit reads all of it, and so that signs far apart do not add
+// up; the highest score counts. The rules above still decide when a model cannot be used.
+func (d *Detector) modelScore(text string, document bool, rScore float64) (float64, string) {
+	scorer, stretches := d.scorer, []string{text}
+	if document {
+		size := types.MaxQueryRunes
+		if b, ok := scorer.(bounded); ok {
+			size = b.Reads()
+		}
+		stretches = overlapping(text, size, size/8)
+	}
+	best, method := 0.0, "ml"
+	for _, stretch := range stretches {
+		score, err := scorer.Score(stretch)
+		best = math.Max(best, score)
+		if err != nil {
+			method = "ml-unavailable"
+			// Do not wait for a model that failed once for every stretch that follows.
+			if f, ok := scorer.(fallible); ok {
+				scorer = f.Fallback()
+			}
+		}
+		if aggregate(d.cfg.Scoring.Method, rScore, best) >= d.cfg.Scoring.BlockThreshold {
+			break
+		}
+	}
+	return best, method
+}
+
+// overlapping cuts a text into stretches of size characters, each repeating the last overlap characters of the one
+// before, so that anything shorter than overlap is whole in one of them.
+func overlapping(text string, size, overlap int) []string {
+	r := []rune(text)
+	var out []string
+	for len(r) > size && size > overlap {
+		out = append(out, string(r[:size]))
+		r = r[size-overlap:]
+	}
+	return append(out, string(r))
+}
+
+// firstRunes returns the first n characters of a text.
+func firstRunes(text string, n int) string {
+	count := 0
+	for i := range text {
+		if count == n {
+			return text[:i]
+		}
+		count++
+	}
+	return text
 }
 
 func aggregate(method string, ruleScore, mlScore float64) float64 {

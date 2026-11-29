@@ -10,11 +10,20 @@ const (
 	StatusError   Status = "ERROR"
 )
 
+// The longest query and the longest retrieved document that pass the size checks, in characters.
+const (
+	MaxQueryRunes    = 10000
+	MaxDocumentRunes = 50000
+)
+
 type ValidateRequest struct {
 	RequestID string
 	Query     string
 	Metadata  map[string]string
 	Options   ValidateOptions
+	// Document says that Query holds a retrieved document, scanned along with a query. It has its own length limit
+	// and is checked from end to end.
+	Document bool
 }
 
 type ValidateOptions struct {

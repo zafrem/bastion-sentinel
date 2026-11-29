@@ -44,8 +44,18 @@ func New(cfg config.MetadataValidationConfig) (*Validator, error) {
 
 // Validate checks the metadata against the configured rules. With the checks disabled, only the size limits apply.
 func (v *Validator) Validate(metadata map[string]string, query string) types.MetadataCheckResult {
+	return v.validate(metadata, sizeErrors(metadata, "query", query, types.MaxQueryRunes))
+}
+
+// ValidateDocument is Validate for a retrieved document scanned with a query: the same metadata rules, and the
+// document's own length limit.
+func (v *Validator) ValidateDocument(metadata map[string]string, document string) types.MetadataCheckResult {
+	return v.validate(metadata, sizeErrors(metadata, "document", document, types.MaxDocumentRunes))
+}
+
+func (v *Validator) validate(metadata map[string]string, oversize []string) types.MetadataCheckResult {
 	if !v.cfg.Enabled {
-		return result(sizeErrors(metadata, query))
+		return result(oversize)
 	}
 
 	// required field presence check — fail fast
@@ -96,14 +106,14 @@ func (v *Validator) Validate(metadata map[string]string, query string) types.Met
 	// business rules
 	errs = append(errs, v.checkBusinessRules(metadata)...)
 
-	return result(append(errs, sizeErrors(metadata, query)...))
+	return result(append(errs, oversize...))
 }
 
-// sizeErrors applies the payload size limits.
-func sizeErrors(metadata map[string]string, query string) []string {
+// sizeErrors applies the payload size limits to the metadata and to the text, a query or a document.
+func sizeErrors(metadata map[string]string, kind, text string, limit int) []string {
 	var errs []string
-	if utf8.RuneCountInString(query) > 10000 {
-		errs = append(errs, "query: exceeds maximum length of 10000 characters")
+	if utf8.RuneCountInString(text) > limit {
+		errs = append(errs, fmt.Sprintf("%s: exceeds maximum length of %d characters", kind, limit))
 	}
 	if metadataByteSize(metadata) > 4096 {
 		errs = append(errs, "metadata: total payload exceeds 4KB limit")
