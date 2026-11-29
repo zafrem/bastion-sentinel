@@ -18,14 +18,13 @@ Sentinel protects the system from malicious inputs (Prompt Injection) and ensure
 
 ## Architecture
 - **Validation Engine:** A shared core that executes detection rules in parallel.
-- **ML Scorer:** ONNX-based inference for identifying complex injection patterns and hallucinations.
-- **Unified API:** Single service handling both `/v1/validate/input` and `/v1/validate/output`.
-- **Streaming Support:** Real-time token-by-token validation for LLM responses.
+- **ML Scorer:** a built-in heuristic scorer, or optionally a language model that judges injection attempts (Ollama or any OpenAI-compatible API). No ONNX model is loaded.
+- **Unified API:** one service for input (`/v1/validate`, also `/v1/sentinel/validate/input`) and output (`/v1/validate/output`).
+- **Streaming:** gRPC streams validate input and output, one complete message at a time. Token-by-token validation is not implemented.
 
 ## Getting Started
 ### Prerequisites
-- Go 1.25+
-- ONNX Runtime 1.16+
+- Go 1.26+
 - Redis (Optional, for caching)
 
 ### Installation
@@ -48,6 +47,16 @@ By default every request must say who sent it (`tenant_id`, `user_id`, `context_
 only user, for example in front of a local LLM, set `metadata_validation.enabled: false` in the config file and send
 just a query. Injection detection stays on. Sentinel listens on every network interface, so also set
 `SENTINEL_AUTH_TOKEN` or firewall its ports. See [configuration](docs/configuration.md#metadata_validation).
+
+## Behavior to know about
+
+- **Events.** Sentinel reports to Tracker only when `events.nats_url` is set. `injection_blocked` means an injection caused the block; any other blocked input is reported as `request_blocked`, with its reasons.
+- **Honey-tokens.** A query that names a listed decoy value is blocked. A response that contains one is blocked and replaced, so the answer is not returned ([API](docs/api-reference.md#honey-token-references)).
+- **Industry filters** (HIPAA, GDPR, PCI, ITAR) apply to every input path, not to retrieved documents. `redact` rewrites the match in `cleaned_query` ([actions](docs/api-reference.md#industry-filters)).
+- **Switches.** `prompt_injection`, `output_validation` and `metrics` can each be turned off with `enabled: false`; Sentinel warns at start and reload.
+- **Strict configuration.** An unknown key, a second YAML document, or an industry filter that could not work as written stops start and reload. Check a file with `sentinel config validate <file>`. A rule list in the file replaces the built-in list.
+- **Output masking.** PII found in a response is masked even for access level `full`. A Vault `TOK:…` token in a response can be masked as if it were a secret.
+- **Size limits.** A query may be 10,000 characters, each retrieved document 50,000.
 
 ### Configurable detection patterns
 The regexes used by the output validators and industry compliance filters are
@@ -78,8 +87,9 @@ industry:
 
 ## Documentation
 - [Design Document](DESIGN.md)
-- [SRS Document](docs/bastion_sentinel_srs_v1.0_en.md)
-- [Output SRS Document](docs/bastion_sentinel_output_srs_v1.0_en.md)
+- [SRS Document](docs/10_module_sentinel_srs_v3.md)
+- [Configuration](docs/configuration.md)
+- [API Reference](docs/api-reference.md)
 
 **Technical deep-dives (code-based):**
 - [Prompt Injection Detection](docs/prompt-injection-detection.md)
@@ -94,14 +104,14 @@ Fixture files live in `tests/fixtures/` as JSONL. The `"timestamp":"NOW"` placeh
 
 | Component | Technology |
 |-----------|------------|
-| Language | Go 1.25+ |
+| Language | Go 1.26+ |
 | gRPC / Protobuf | `google.golang.org/grpc` v1.64, `google.golang.org/protobuf` v1.36 |
 | Caching | Redis 7.0+ (optional) via `github.com/redis/go-redis/v9` |
 | CLI framework | `github.com/spf13/cobra` |
 | Config | YAML via `gopkg.in/yaml.v3` |
 | Metrics | Prometheus via `github.com/prometheus/client_golang` v1.23 |
 | Logging | Structured JSON via `log/slog` (stdlib) |
-| ML inference | `ml.Scorer` interface — `OnnxStub` active (returns 0.0); replace with `github.com/yalue/onnxruntime_go` |
+| ML scoring | `ml.Scorer` interface — heuristic scorer by default, optional LLM judge |
 
 ---
 
@@ -118,7 +128,7 @@ Fixture files live in `tests/fixtures/` as JSONL. The `"timestamp":"NOW"` placeh
 | Redis caching with in-memory fallback | ✅ |
 | CLI (validate, try, testrun, interactive, config, server) | ✅ |
 | Hot config reload via `POST /v1/config/reload` (bearer-token protected; disabled without `server.auth_token`) | ✅ |
-| Payload size limits (10k chars / 4KB metadata) | ✅ |
+| Payload size limits (query 10k chars, document 50k, metadata 4KB) | ✅ |
 | Kubernetes health probes (`/health/live`, `/health/ready`) | ✅ |
 | Prometheus metrics with injection score histogram | ✅ |
 | SIGHUP hot reload | ✅ |
@@ -129,7 +139,8 @@ Fixture files live in `tests/fixtures/` as JSONL. The `"timestamp":"NOW"` placeh
 | Dockerfile (multi-stage Alpine) | ✅ |
 | Kubernetes manifests + HPA | ✅ |
 | Integration docker-compose + k6 load test | ✅ |
-| ML inference (ONNX) | Stub only |
+| Heuristic scorer and optional LLM judge | ✅ |
+| ML inference (ONNX) | Not implemented |
 
 ### Sentinel-OUT (Output Validation)
 
@@ -143,19 +154,17 @@ Fixture files live in `tests/fixtures/` as JSONL. The `"timestamp":"NOW"` placeh
 | Format validation (length, UTF-8, control chars) | ✅ |
 | REST API (`POST /v1/validate/output`, `/v1/validate/output/batch`) | ✅ |
 | CLI (`validate-output` with `--explain`, `--access-level`) | ✅ |
-| Streaming output validation | Stub (future) |
-| Vault PII mapping cross-reference | Stub (pending Vault integration) |
+| gRPC output stream (one complete response per message) | ✅ |
+| Token-by-token validation | Not implemented |
+| Vault PII mapping cross-reference (`/v1/validate/output/mapped`) | ✅ |
 
 ---
 
-## Performance Targets
+## Performance
 
-| Metric | Target |
-|--------|--------|
-| Median latency (p50) | < 0.5 ms |
-| Long-tail latency (p95) | < 1.0 ms |
-| Throughput | ≥ 40,000 req/s |
-| Detection accuracy | ≥ 95% |
+Targets: p50 < 0.5 ms, p95 < 1.0 ms, at least 40,000 requests per second, detection accuracy of at least 95%.
+
+Measured on one Apple M6 laptop, engine only (`go test ./engine -run '^$' -bench .`): about 35 µs for a short query, 66 µs for a short injection attempt, and about 9 ms for a 9,000-character query, which is above the latency target. Throughput over HTTP and detection accuracy were not measured here.
 
 ---
 
