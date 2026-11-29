@@ -515,6 +515,35 @@ func Default() *Config {
 	}
 }
 
+// DisabledChecks names the checks that are switched off, in the base configuration and in each policy profile,
+// for warning the operator.
+func (c *Config) DisabledChecks() []string {
+	var off []string
+	for _, name := range append([]string{""}, c.ProfileNames()...) {
+		pc, err := c.ProfileConfig(name)
+		if err != nil {
+			continue // CheckPolicy reports it
+		}
+		where := ""
+		if name != "" {
+			where = " (profile " + name + ")"
+		}
+		for _, check := range []struct {
+			name    string
+			enabled bool
+		}{
+			{"prompt_injection", pc.PromptInjection.Enabled},
+			{"metadata_validation", pc.MetadataValidation.Enabled},
+			{"output_validation", pc.OutputValidation.Enabled},
+		} {
+			if !check.enabled {
+				off = append(off, check.name+where)
+			}
+		}
+	}
+	return off
+}
+
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- path comes from operator config or CLI, not request input
 	if err != nil {

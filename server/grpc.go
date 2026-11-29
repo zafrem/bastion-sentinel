@@ -175,8 +175,15 @@ func (g *GRPC) Shutdown() {
 
 // Reload swaps the engine and config atomically (mirrors REST /v1/config/reload).
 func (g *GRPC) Reload(cfg *config.Config, newEng cache.Validator) {
+	outEng, err := engine.NewOutputEngine(cfg)
+	if err != nil {
+		g.log.Error("output engine rebuild failed; output checks are unchanged", "err", err)
+	}
 	g.mu.Lock()
 	g.cfg = cfg
+	if err == nil {
+		g.outputEng = outEng
+	}
 	if cv, ok := g.val.(*cache.CachedValidator); ok {
 		cv.SwapEngine(newEng)
 	} else {

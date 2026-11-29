@@ -36,7 +36,12 @@ type REST struct {
 	pub         *EventPublisher
 	hm          *hooks.Manager
 	industryReg *industry.Registry
+	onReload    func(*config.Config, cache.Validator)
 }
+
+// OnReload sets what is also told of a configuration reloaded through POST /v1/config/reload, such as the gRPC
+// server. Call it before serving.
+func (s *REST) OnReload(f func(*config.Config, cache.Validator)) { s.onReload = f }
 
 // Hooks returns the HookManager so external coordinators can register listeners.
 func (s *REST) Hooks() *hooks.Manager { return s.hm }
@@ -86,7 +91,7 @@ func NewREST(cfg *config.Config, val cache.Validator, c cache.Cache, cfgPath str
 	mux.HandleFunc("/v1/health", s.handleHealth)
 	mux.HandleFunc("/v1/config", s.handleGetConfig)
 	mux.HandleFunc("/v1/config/reload", s.handleConfigReload)
-	mux.Handle("/v1/metrics", metricsHandler())
+	mux.Handle("/v1/metrics", s.metricsEndpoint(metricsHandler()))
 	mux.HandleFunc("/health/live", handleLive)
 	mux.HandleFunc("/health/ready", s.handleReady)
 
@@ -522,6 +527,10 @@ func (s *REST) handleConfigReload(w http.ResponseWriter, r *http.Request) {
 		_ = s.cacheRef.Flush()
 	}
 	s.mu.Unlock()
+
+	if s.onReload != nil {
+		s.onReload(newCfg, newEng)
+	}
 
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status":  "ok",

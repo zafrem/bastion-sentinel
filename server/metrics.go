@@ -55,3 +55,17 @@ func validateOutput(e *engine.OutputEngine, req types.OutputValidateRequest) typ
 func metricsHandler() http.Handler {
 	return promhttp.Handler()
 }
+
+// metricsEndpoint serves the metrics while metrics.enabled is true, following reloads.
+func (s *REST) metricsEndpoint(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.RLock()
+		enabled := s.cfg.Metrics.Enabled
+		s.mu.RUnlock()
+		if !enabled {
+			writeError(w, http.StatusNotFound, "METRICS_DISABLED", "metrics are switched off (metrics.enabled)")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

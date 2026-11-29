@@ -756,6 +756,13 @@ func buildServerCmd() *cobra.Command {
 				log.Info("scoped exceptions enabled", "file", excFile)
 			}
 
+			warnDisabled := func(c *config.Config) {
+				if off := c.DisabledChecks(); len(off) > 0 {
+					log.Warn("checks are switched off in the configuration", "checks", strings.Join(off, ", "))
+				}
+			}
+			warnDisabled(cfg)
+
 			if cfg.Server.AuthToken == "" && os.Getenv("SENTINEL_AUTH_TOKEN") == "" {
 				log.Warn("no auth token configured: REST validation routes and gRPC are unauthenticated and /v1/config admin endpoints are disabled; set server.auth_token or SENTINEL_AUTH_TOKEN")
 			}
@@ -775,6 +782,12 @@ func buildServerCmd() *cobra.Command {
 				log.Warn("gRPC is plaintext but a bearer token is required: the token travels unencrypted; " +
 					"set server.grpc_tls_cert and server.grpc_tls_key, or terminate TLS in front of the gRPC port")
 			}
+
+			// A reload over REST applies to gRPC too.
+			restSrv.OnReload(func(newCfg *config.Config, newEng cache.Validator) {
+				grpcSrv.Reload(newCfg, newEng)
+				warnDisabled(newCfg)
+			})
 
 			stop := make(chan os.Signal, 1)
 			sighup := make(chan os.Signal, 1)
@@ -830,6 +843,7 @@ func buildServerCmd() *cobra.Command {
 					}
 					restSrv.Reload(newCfg, newEng)
 					grpcSrv.Reload(newCfg, newEng)
+					warnDisabled(newCfg)
 					log.Info("config reloaded successfully")
 				}
 			}()

@@ -88,6 +88,23 @@ func (e *OutputEngine) Validate(req types.OutputValidateRequest) types.OutputVal
 func (e *outputEngine) Validate(req types.OutputValidateRequest) types.OutputValidateResponse {
 	start := time.Now()
 
+	// With output validation switched off, the response is returned as it is and every check says so.
+	if !e.cfg.Enabled {
+		return types.OutputValidateResponse{
+			RequestID:         req.RequestID,
+			Status:            types.OutputStatusPassed,
+			ValidatedResponse: req.LLMResponse,
+			Checks: types.OutputValidationResults{
+				PIICheck:           types.PIICheckResult{Status: "SKIPPED"},
+				HallucinationCheck: types.HallucinationCheckResult{Status: "SKIPPED"},
+				ContentCheck:       types.ContentCheckResult{Status: "SKIPPED"},
+				PermissionCheck:    types.PermissionCheckResult{Status: "SKIPPED"},
+				FormatCheck:        types.FormatCheckResult{Status: "SKIPPED"},
+			},
+			ProcessingTimeMs: msElapsed(start),
+		}
+	}
+
 	opts := normaliseOptions(req.Options)
 
 	// ── Format check (always runs; reject immediately on failure) ──────────────

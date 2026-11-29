@@ -111,7 +111,7 @@ type PermissionCheckResult struct {
 
 // FormatCheckResult reports response format compliance.
 type FormatCheckResult struct {
-	Status      string // "PASSED", "FAILED"
+	Status      string // "PASSED", "FAILED", "SKIPPED" (output validation is switched off)
 	LengthOK    bool
 	StructureOK bool
 	Issues      []string

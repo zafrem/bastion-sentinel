@@ -109,9 +109,9 @@ logging:
 
 # ─── Prometheus Metrics ───────────────────────────────────────────────────────
 metrics:
-  enabled: true
+  enabled: true           # false = /v1/metrics answers 404
   port: 9091              # (informational only; metrics served on REST port /v1/metrics)
-  path: /metrics
+  path: /metrics          # (informational only)
 
 # ─── Incident Notifications ───────────────────────────────────────────────────
 notifications:
@@ -128,6 +128,19 @@ features:
 
 ---
 
+## Switching checks off
+
+`prompt_injection.enabled`, `metadata_validation.enabled` and `output_validation.enabled` can each be set to
+`false`, in the base configuration or in a policy profile. Left out, a check stays on. Sentinel warns at start and
+on reload, naming what is off. A request chooses its tenant, and so its profile: keep the base and default profile
+as strict as your least trusted caller needs.
+
+Earlier versions ignored the `prompt_injection` and `output_validation` settings. **If your configuration already
+says `false`, that check now really is off.** With a Redis cache, verdicts reached before a change can be served
+after a restart until `cache.ttl` passes.
+
+---
+
 ## Field reference
 
 ### `server`
@@ -136,6 +149,12 @@ features:
 |-------|---------|-------------|
 | `rest_port` | `8080` | HTTP listen port |
 | `grpc_port` | `9090` | gRPC listen port |
+
+### `prompt_injection.enabled`
+
+Default `true`. `false` switches injection detection off for queries and retrieved documents: no rule runs, no model
+is asked, and the response reports `"method": "disabled"` with a risk score of 0. The size limits, the metadata
+checks, industry filters and the `honey_token_refs` a request supplies still apply.
 
 ### `prompt_injection.scoring`
 
@@ -333,6 +352,10 @@ Fires asynchronously (never delays the request path) when `status = BLOCKED` and
 ### `output_validation`
 
 Controls the Sentinel-OUT pipeline. All sub-sections are enabled by default.
+
+`enabled: false` switches the whole pipeline off, including the format checks: responses are returned unchanged,
+and every check reports `SKIPPED`. `/v1/validate/output/mapped` still masks the `known_mappings` and blocks on the
+`honey_token_refs` that a request supplies.
 
 ```yaml
 output_validation:

@@ -81,6 +81,11 @@ func (d *Detector) Detect(query string) types.PromptCheckResult {
 // ignored when scoring (it is still reported as ExemptedPatterns). exempt may
 // be nil.
 func (d *Detector) DetectExcept(query string, exempt func(patternID string) (exceptionID string, ok bool)) types.PromptCheckResult {
+	// With detection switched off, no rule runs and no model is asked; the result says so.
+	if !d.cfg.Enabled {
+		return types.PromptCheckResult{Status: types.StatusPassed, Method: "disabled"}
+	}
+
 	// Rules run on the query as sent and on every decoded or normalised view of it
 	// (base64, hex, URL-encoding, invisible characters, full-width forms), so hiding
 	// an attack does not hide it from the rules.
