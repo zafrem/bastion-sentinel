@@ -1,10 +1,6 @@
 package config
 
-import (
-	"os"
-
-	"gopkg.in/yaml.v3"
-)
+import "os"
 
 type Config struct {
 	Version            string                   `yaml:"version"`
@@ -550,7 +546,7 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	cfg := Default()
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	if err := decode(data, cfg); err != nil {
 		return nil, err
 	}
 	if err := cfg.CheckPolicy(); err != nil {

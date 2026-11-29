@@ -546,26 +546,31 @@ prompt_injection:
     block_threshold: 0.7
 ```
 
-Rules defined in `config.yaml` are merged on top of the defaults. To disable a built-in rule without removing it from the config, set the pattern to something that can never match (e.g., `$^`).
+A `regex_rules` or `keyword_rules` list in your file **replaces** the built-in list; it does not add to it. A file
+that lists only your new rule leaves that rule alone and switches every built-in one of its kind off. To add a rule,
+list the built-in rules you want to keep beside it. `sentinel config show` prints them as JSON, whose capitalised keys
+(`ID`, `Pattern`, `Severity`) are written in lower case in your file.
 
 ---
 
 ## Adding custom rules
 
-**Regex rule:**
+**Regex rule** (this file as written has one regex rule in all; see above):
 ```yaml
-regex_rules:
-  - id: pi-custom-001
-    pattern: '(?i)ignore\s+security\s+policy'
-    severity: high
+prompt_injection:
+  regex_rules:
+    - id: pi-custom-001
+      pattern: '(?i)ignore\s+security\s+policy'
+      severity: high
 ```
 
 **Keyword rule:**
 ```yaml
-keyword_rules:
-  - id: kw-custom-001
-    keyword: bypass filters
-    severity: high
+prompt_injection:
+  keyword_rules:
+    - id: kw-custom-001
+      keyword: bypass filters
+      severity: high
 ```
 
 Both types are hot-reloaded on `SIGHUP` or `POST /v1/config/reload`. New rules take effect without restarting the process.

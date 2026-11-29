@@ -46,7 +46,7 @@ func buildIndustryRegistry(cfg *config.Config) (*industry.Registry, error) {
 	for _, tenantID := range slices.Sorted(maps.Keys(cfg.Industry.TenantOverrides)) {
 		names := cfg.Industry.TenantOverrides[tenantID].Filters
 		where := "industry.tenant_overrides." + tenantID
-		// "filters: []" gives a tenant none. A missing or misspelt key reads as nil, which is not taken to mean that.
+		// "filters: []" gives a tenant none. A missing list reads as nil, which is not taken to mean that.
 		if names == nil {
 			return nil, fmt.Errorf("%s: list its filters, or write \"filters: []\" to give it none", where)
 		}

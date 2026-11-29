@@ -6,7 +6,11 @@ Sentinel ships with safe built-in defaults and runs without any configuration fi
 sentinel-cli server --config /etc/sentinel/config.yaml
 ```
 
-The YAML file is merged on top of the defaults — only the fields you specify are overridden.
+The YAML file is merged on top of the defaults — only the fields you specify are overridden. A **list** you specify,
+such as `regex_rules`, replaces the default list.
+
+A key that is not a setting is an error, as is a second YAML document in the file: Sentinel refuses to start or to
+reload, and names every unknown key with its line. Check a file with `sentinel config validate <file>`.
 
 ---
 
@@ -506,6 +510,11 @@ output_validation:
 ---
 
 ## Adding detection rules
+
+A `regex_rules` or `keyword_rules` list in your file **replaces** the built-in list; it does not add to it. A file
+that lists only your new rule leaves that rule alone and switches every built-in one of its kind off. To add a rule,
+list the built-in rules you want to keep beside it. `sentinel config show` prints them as JSON, whose capitalised keys
+(`ID`, `Pattern`, `Severity`) are written in lower case in your file.
 
 ### Regex rule
 

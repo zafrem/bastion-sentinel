@@ -59,7 +59,6 @@ industry:
   filters: [{builtin: hipaa}]
   tenant_overrides: {acme: {filters: [""]}}
 `, `no filter is named "" (names: hipaa)`},
-		"a misspelt key":         {named("{acme: {filter: [hipaa]}}"), "tenant_overrides.acme: list its filters"},
 		"nothing about a tenant": {named("{acme: }"), "tenant_overrides.acme: list its filters"},
 	} {
 		if _, err := engine.New(loadConfig(t, c.doc)); err == nil || !strings.Contains(err.Error(), c.says) {

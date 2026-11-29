@@ -425,12 +425,13 @@ metadata_validation:
 ### Adding a custom field rule
 
 ```yaml
-field_rules:
-  session_token:
-    type: string
-    pattern: '^[A-Za-z0-9+/=]{32,128}$'
-    min_length: 32
-    max_length: 128
+metadata_validation:
+  field_rules:
+    session_token:
+      type: string
+      pattern: '^[A-Za-z0-9+/=]{32,128}$'
+      min_length: 32
+      max_length: 128
 ```
 
 Custom fields do not become required automatically. To require them, also add the field name to `required_fields`.

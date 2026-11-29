@@ -21,7 +21,6 @@ func TestIndustrySetup_Refused(t *testing.T) {
 		"a misspelt builtin": {`{builtin: hippa}`, `industry.filters[1]: no built-in filter is named "hippa" (built-ins: gdpr, hipaa, itar, pci)`},
 		"capitals":           {`{builtin: HIPAA}`, `no built-in filter is named "HIPAA"`},
 		"no builtin":         {`{id: phi}`, `industry.filters[1]: no built-in filter is named ""`},
-		"a misspelt key":     {`{bulitin: hipaa}`, `no built-in filter is named ""`},
 		"a broken pattern":   {`{builtin: hipaa, patterns: ['ok', '(unclosed']}`, `industry.filters[1]: pattern 2: error parsing regexp`},
 		"an empty pattern":   {`{builtin: gdpr, patterns: ['']}`, `industry.filters[1]: pattern 1 is empty`},
 		"an empty keyword":   {`{builtin: itar, keywords: [munitions, ' ']}`, `industry.filters[1]: keyword 2 is empty`},
