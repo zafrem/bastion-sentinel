@@ -336,6 +336,8 @@ Structured log record example (JSON format):
 ### `notifications`
 
 Fires asynchronously (never delays the request path) when `status = BLOCKED` and `risk_score >= critical_threshold`.
+A batch sends at most one notification, about its blocked request with the highest score, so that a batch full of
+attacks does not become a flood. Events still report every one.
 
 | Field | Default | Description |
 |-------|---------|-------------|

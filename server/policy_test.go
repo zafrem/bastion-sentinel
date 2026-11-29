@@ -230,11 +230,17 @@ func TestGRPC_NoPolicyLeavesProfileEmpty(t *testing.T) {
 
 type outStream struct {
 	grpc.ServerStream
+	ctx context.Context // nil for a call without metadata
 	in  []*sentinelv1.ValidateRequest
 	out []*sentinelv1.ValidateResponse
 }
 
-func (s *outStream) Context() context.Context { return context.Background() }
+func (s *outStream) Context() context.Context {
+	if s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
+}
 func (s *outStream) Recv() (*sentinelv1.ValidateRequest, error) {
 	if len(s.in) == 0 {
 		return nil, io.EOF

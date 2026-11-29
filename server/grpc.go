@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -26,39 +25,41 @@ import (
 type grpcTraceKey struct{}
 
 func grpcTraceInterceptor(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
-	tc := TraceContext{
-		TraceID: uuid.New().String(),
-		SpanID:  uuid.New().String()[:16],
-	}
-	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if v := md.Get("x-trace-id"); len(v) > 0 {
-			tc.TraceID = v[0]
-		}
-		if v := md.Get("x-span-id"); len(v) > 0 {
-			tc.SpanID = v[0]
-		}
-		if v := md.Get("x-parent-span-id"); len(v) > 0 {
-			tc.ParentSpanID = v[0]
-		}
-		if v := md.Get("x-tenant-id"); len(v) > 0 {
-			tc.TenantID = v[0]
-		}
-		if v := md.Get("x-user-id"); len(v) > 0 {
-			tc.UserID = v[0]
-		}
-		if v := md.Get("x-request-id"); len(v) > 0 {
-			tc.RequestID = v[0]
-		}
-	}
-	ctx = context.WithValue(ctx, grpcTraceKey{}, tc)
-	return handler(ctx, req)
+	return handler(context.WithValue(ctx, grpcTraceKey{}, headerTrace(ctx)), req)
 }
 
+// headerTrace is the trace context the caller sent in gRPC metadata, with new ids where it sent none.
+func headerTrace(ctx context.Context) TraceContext {
+	md, _ := metadata.FromIncomingContext(ctx)
+	first := func(key string) string {
+		if v := md.Get(key); len(v) > 0 {
+			return v[0]
+		}
+		return ""
+	}
+	return extractTraceContext(first("x-trace-id"), first("x-span-id"), first("x-parent-span-id"),
+		first("x-tenant-id"), first("x-user-id"), first("x-request-id"))
+}
+
+// traceFromGRPCCtx is the trace context of a unary call; a stream has none stored, so it is read from its metadata.
 func traceFromGRPCCtx(ctx context.Context) TraceContext {
 	if tc, ok := ctx.Value(grpcTraceKey{}).(TraceContext); ok {
 		return tc
 	}
-	return TraceContext{TraceID: uuid.New().String(), SpanID: uuid.New().String()[:16]}
+	return headerTrace(ctx)
+}
+
+// about completes a trace context for one checked request: the request itself says who it is about where the
+// caller's metadata does not.
+func (tc TraceContext) about(meta map[string]string, requestID, profile string) TraceContext {
+	if tc.TenantID == "" {
+		tc.TenantID = meta["tenant_id"]
+	}
+	if tc.UserID == "" {
+		tc.UserID = meta["user_id"]
+	}
+	tc.RequestID, tc.Profile = requestID, profile
+	return tc
 }
 
 // GRPC is the gRPC server for Bastion-Sentinel.
@@ -217,36 +218,9 @@ func (g *GRPC) Validate(ctx context.Context, req *sentinelv1.ValidateRequest) (*
 	)
 	g.notifier.Notify(resp)
 
-	// Emit Foundation events via trace context from gRPC metadata.
-	tc := traceFromGRPCCtx(ctx)
-	if tc.TenantID == "" {
-		tc.TenantID = req.GetMetadata()["tenant_id"]
-	}
-	tc.RequestID = resp.RequestID
-	tc.Profile = resp.Profile
-	for _, ev := range newVerdict(resp).events(tc) {
-		g.pub.Publish(ev)
-		g.hm.Fire(hooks.Event{
-			Type:      hooks.EventType(ev.EventType),
-			RequestID: resp.RequestID,
-			TenantID:  tc.TenantID,
-			Profile:   resp.Profile,
-			TraceID:   tc.TraceID,
-			SpanID:    tc.SpanID,
-			Data:      map[string]interface{}{"score": resp.PromptCheck.RiskScore},
-		})
-	}
-	g.pub.Publish(EventInputValidated(tc, resp.Status, resp.PromptCheck.RiskScore, "grpc"))
-	g.pub.Publish(EventPipelineRoutingDecided(tc, "grpc", "input_validated"))
-	g.hm.Fire(hooks.Event{
-		Type:      hooks.EventInputValidated,
-		RequestID: resp.RequestID,
-		TenantID:  tc.TenantID,
-		Profile:   resp.Profile,
-		TraceID:   tc.TraceID,
-		SpanID:    tc.SpanID,
-		Data:      map[string]interface{}{"score": resp.PromptCheck.RiskScore, "status": string(resp.Status)},
-	})
+	// Emit Foundation events (doc 02).
+	tc := traceFromGRPCCtx(ctx).about(req.GetMetadata(), resp.RequestID, resp.Profile)
+	recordInput(ctx, g.pub, g.hm, tc, "grpc", resp)
 
 	return toProtoResponse(resp), nil
 }
@@ -269,13 +243,9 @@ func (g *GRPC) ValidateInputStream(stream sentinelv1.SentinelService_ValidateInp
 		resp := eng.Validate(toEngineRequest(req))
 		observeInput(string(resp.Status), resp.Profile, resp.ProcessingTimeMs, resp.PromptCheck.RiskScore)
 
-		tc := traceFromGRPCCtx(stream.Context())
-		tc.RequestID = resp.RequestID
-		tc.Profile = resp.Profile
-		for _, ev := range newVerdict(resp).events(tc) {
-			g.pub.Publish(ev)
-		}
-		g.pub.Publish(EventInputValidated(tc, resp.Status, resp.PromptCheck.RiskScore, "stream"))
+		g.notifier.Notify(resp)
+		tc := headerTrace(stream.Context()).about(req.GetMetadata(), resp.RequestID, resp.Profile)
+		recordInput(stream.Context(), g.pub, g.hm, tc, "stream", resp)
 
 		if err := stream.Send(toProtoResponse(resp)); err != nil {
 			return err
@@ -316,11 +286,15 @@ func (g *GRPC) ValidateOutputStream(stream sentinelv1.SentinelService_ValidateOu
 			},
 		})
 
-		tc := traceFromGRPCCtx(stream.Context())
-		tc.RequestID = req.GetRequestId()
-		tc.TenantID = meta["tenant_id"]
-		tc.Profile = outResp.Profile
-		g.pub.Publish(EventOutputValidated(tc, string(outResp.Status), ""))
+		tc := headerTrace(stream.Context()).about(meta, req.GetRequestId(), outResp.Profile)
+		// The response was checked for the user the message names, whoever is relaying it.
+		if meta["tenant_id"] != "" {
+			tc.TenantID = meta["tenant_id"]
+		}
+		if meta["user_id"] != "" {
+			tc.UserID = meta["user_id"]
+		}
+		recordOutput(g.pub, tc, outResp)
 
 		pbStatus := sentinelv1.ValidateResponse_PASSED
 		if outResp.Status == types.OutputStatusBlocked {
@@ -345,7 +319,7 @@ func (g *GRPC) ValidateOutputStream(stream sentinelv1.SentinelService_ValidateOu
 
 // ─── RPC: ValidateBatch ───────────────────────────────────────────────────────
 
-func (g *GRPC) ValidateBatch(_ context.Context, req *sentinelv1.BatchRequest) (*sentinelv1.BatchResponse, error) {
+func (g *GRPC) ValidateBatch(ctx context.Context, req *sentinelv1.BatchRequest) (*sentinelv1.BatchResponse, error) {
 	if req == nil {
 		return nil, status.Error(codes.InvalidArgument, "request must not be nil")
 	}
@@ -354,7 +328,7 @@ func (g *GRPC) ValidateBatch(_ context.Context, req *sentinelv1.BatchRequest) (*
 	eng := g.val
 	g.mu.RUnlock()
 
-	results := make([]*sentinelv1.ValidateResponse, len(req.Requests))
+	resps := make([]types.ValidateResponse, len(req.Requests))
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -371,20 +345,27 @@ func (g *GRPC) ValidateBatch(_ context.Context, req *sentinelv1.BatchRequest) (*
 			}
 			resp := eng.Validate(toEngineRequest(r))
 			mu.Lock()
-			results[idx] = toProtoResponse(resp)
+			resps[idx] = resp
 			mu.Unlock()
 		}(i, r)
 	}
 	wg.Wait()
 
 	var passed, blocked int32
-	for _, r := range results {
-		if r.Status == sentinelv1.ValidateResponse_PASSED {
+	results := make([]*sentinelv1.ValidateResponse, len(resps))
+	for i, resp := range resps {
+		results[i] = toProtoResponse(resp)
+		observeInput(string(resp.Status), resp.Profile, resp.ProcessingTimeMs, resp.PromptCheck.RiskScore)
+		// Each item gets its own trace unless the caller named one.
+		tc := headerTrace(ctx).about(req.Requests[i].GetMetadata(), resp.RequestID, resp.Profile)
+		recordInput(ctx, g.pub, g.hm, tc, "batch", resp)
+		if resp.Status == types.StatusPassed {
 			passed++
 		} else {
 			blocked++
 		}
 	}
+	g.notifier.NotifyWorst(resps)
 	return &sentinelv1.BatchResponse{
 		Total:   int32(len(results)), // #nosec G115 -- bounded by the request batch size
 		Passed:  passed,

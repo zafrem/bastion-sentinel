@@ -318,28 +318,7 @@ func (s *REST) handleValidate(w http.ResponseWriter, r *http.Request) {
 		req.RequestID,
 	)
 	tc.Profile = resp.Profile
-	for _, ev := range newVerdict(resp).events(tc) {
-		s.pub.Publish(ev)
-		s.hm.Fire(hooks.Event{
-			Type: hooks.EventType(ev.EventType), RequestID: req.RequestID,
-			TenantID: req.Metadata["tenant_id"], TraceID: tc.TraceID, SpanID: tc.SpanID,
-			Profile: resp.Profile,
-			Data:    map[string]interface{}{"score": resp.PromptCheck.RiskScore},
-			Ctx:     r.Context(),
-		})
-	}
-	s.pub.Publish(EventInputValidated(tc, resp.Status, resp.PromptCheck.RiskScore, "full"))
-	if len(resp.ExceptionsApplied) > 0 {
-		s.pub.Publish(EventExceptionApplied(tc, resp.ExceptionsApplied))
-	}
-	s.pub.Publish(EventPipelineRoutingDecided(tc, "full", "input_validated"))
-	s.hm.Fire(hooks.Event{
-		Type: hooks.EventInputValidated, RequestID: req.RequestID,
-		TenantID: req.Metadata["tenant_id"], TraceID: tc.TraceID, SpanID: tc.SpanID,
-		Profile: resp.Profile,
-		Data:    map[string]interface{}{"score": resp.PromptCheck.RiskScore, "status": string(resp.Status)},
-		Ctx:     r.Context(),
-	})
+	recordInput(r.Context(), s.pub, s.hm, tc, "full", resp)
 
 	httpStatus := http.StatusOK
 	if resp.Status == types.StatusBlocked {
@@ -377,7 +356,8 @@ func (s *REST) handleBatch(w http.ResponseWriter, r *http.Request) {
 	batchVal := s.val
 	s.mu.RUnlock()
 
-	results := make([]apiResponse, len(reqs))
+	resps := make([]types.ValidateResponse, len(reqs))
+	traces := make([]TraceContext, len(reqs))
 	sem := make(chan struct{}, 8) // max 8 concurrent workers
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -400,22 +380,31 @@ func (s *REST) handleBatch(w http.ResponseWriter, r *http.Request) {
 				Query:     req.Query,
 				Metadata:  req.Metadata,
 			})
+			tc := extractTraceContext(
+				r.Header.Get("X-Trace-ID"), r.Header.Get("X-Span-ID"), r.Header.Get("X-Parent-Span-ID"),
+				req.Metadata["tenant_id"], req.Metadata["user_id"], req.RequestID,
+			)
+			tc.Profile = resp.Profile
 			mu.Lock()
-			results[idx] = toAPIResponse(resp)
+			resps[idx], traces[idx] = resp, tc
 			mu.Unlock()
 		}(i, req)
 	}
 	wg.Wait()
 
 	passed, blocked := 0, 0
-	for _, res := range results {
-		requestsTotal.WithLabelValues(res.Status, res.Profile).Inc()
-		if res.Status == string(types.StatusPassed) {
+	results := make([]apiResponse, len(resps))
+	for i, resp := range resps {
+		results[i] = toAPIResponse(resp)
+		observeInput(string(resp.Status), resp.Profile, resp.ProcessingTimeMs, resp.PromptCheck.RiskScore)
+		recordInput(r.Context(), s.pub, s.hm, traces[i], "batch", resp)
+		if resp.Status == types.StatusPassed {
 			passed++
 		} else {
 			blocked++
 		}
 	}
+	s.notifier.NotifyWorst(resps)
 	s.log.Info("validate_batch",
 		"total", len(results),
 		"passed", passed,
@@ -716,19 +705,7 @@ func (s *REST) handleOutputValidate(w http.ResponseWriter, r *http.Request) {
 		req.RequestID,
 	)
 	tc.Profile = resp.Profile
-	action := ""
-	if resp.Checks.PIICheck.RedactionsApplied > 0 {
-		piiTypes := make([]string, 0, len(resp.Checks.PIICheck.Incidents))
-		for _, f := range resp.Checks.PIICheck.Incidents {
-			piiTypes = append(piiTypes, f.PIIType)
-		}
-		s.pub.Publish(EventPIIPrevented(tc, piiTypes, resp.Checks.PIICheck.RedactionsApplied))
-		action = "pii_redacted"
-	}
-	s.pub.Publish(EventOutputValidated(tc, string(resp.Status), action))
-	if len(resp.ExceptionsApplied) > 0 {
-		s.pub.Publish(EventExceptionApplied(tc, resp.ExceptionsApplied))
-	}
+	recordOutput(s.pub, tc, resp)
 
 	httpStatus := http.StatusOK
 	if resp.Status == types.OutputStatusBlocked {
@@ -1057,7 +1034,13 @@ func (s *REST) handleOutputBatch(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 
 	passed, blocked, sanitized := 0, 0, 0
-	for _, res := range results {
+	for i, res := range results {
+		tc := extractTraceContext(
+			reqs[i].TraceID, r.Header.Get("X-Span-ID"), r.Header.Get("X-Parent-Span-ID"),
+			reqs[i].User.TenantID, reqs[i].User.UserID, res.RequestID,
+		)
+		tc.Profile = res.Profile
+		recordOutput(s.pub, tc, res)
 		switch res.Status {
 		case types.OutputStatusPassed:
 			passed++

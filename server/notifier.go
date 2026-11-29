@@ -39,6 +39,18 @@ func (n *Notifier) Notify(resp types.ValidateResponse) {
 	go n.fire(resp)
 }
 
+// NotifyWorst sends one notification for a batch, about its blocked request with the highest risk score, so that a
+// batch full of attacks does not become a flood of alerts.
+func (n *Notifier) NotifyWorst(resps []types.ValidateResponse) {
+	var worst types.ValidateResponse
+	for _, r := range resps {
+		if r.Status == types.StatusBlocked && (worst.Status != types.StatusBlocked || r.PromptCheck.RiskScore > worst.PromptCheck.RiskScore) {
+			worst = r
+		}
+	}
+	n.Notify(worst)
+}
+
 func (n *Notifier) fire(resp types.ValidateResponse) {
 	if n.cfg.SlackWebhookURL != "" {
 		n.sendSlack(resp)

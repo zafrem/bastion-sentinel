@@ -158,6 +158,11 @@ Validate a JSON array of requests concurrently (8-worker pool).
 
 The batch response always returns HTTP 200 regardless of individual verdicts; inspect each `result.status` field.
 
+Each item is recorded like a single request: the same events, hooks and metrics, with its own trace unless the call
+carries `X-Trace-ID`. [Notifications](configuration.md#notifications) are the exception: one per batch.
+Industry filters are not applied to batch items. So far only `POST /v1/sentinel/validate/input` and its alias
+`POST /v1/validate` apply them, not the batch, contextual or gRPC checks.
+
 ---
 
 ### GET /v1/health
@@ -292,6 +297,11 @@ rpc ValidateBatch(BatchRequest) returns (BatchResponse);
 ```
 
 Validates a slice of requests using an 8-worker pool. Returns a `BatchResponse` with per-request results and aggregate counters.
+
+Each item of a batch or of `ValidateInputStream` is recorded like a single `Validate` call: events, hooks and metrics,
+with its own trace unless the caller sends `x-trace-id`. A stream notifies for each blocked message, a batch once.
+Events name the tenant and user from `x-tenant-id` and `x-user-id`, or from the request's `tenant_id` and `user_id`
+metadata where those are not sent.
 
 ### Health
 
@@ -494,6 +504,7 @@ Validate a JSON array of LLM responses concurrently (8-worker pool).
 ```
 
 The batch response always returns HTTP 200; inspect each `result.Status`.
+Each item sends the same events as a single output check.
 
 ---
 
