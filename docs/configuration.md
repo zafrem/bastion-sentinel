@@ -359,8 +359,13 @@ and every check reports `SKIPPED`. `/v1/validate/output/mapped` still masks the 
 
 The bundled PII rules judge any run of text that fits their pattern, so a few are narrowed: the identity number rules
 `generic_passport`, `germany_personalausweis_01`, `passport_germany_01` and `passport_uk_01` need at least one digit,
-and `generic_passport` has to be a word of its own. A bare number of six to nine digits is still masked, and so are
-long paths, links and names (rule `generic_token_01`).
+and `generic_passport` has to be a word of its own. A bare number of six to nine digits is still masked.
+
+`generic_token_01` and `generic_api_key_01` find secrets without a known shape: any run of at least twenty (for the
+second, thirty-two) letters, digits and punctuation such as `/ . _ - = +`. A run counts only when it holds both letters and digits and is not a path, link or name, that is, not cut by that
+punctuation into parts that are each a word, a number or a word ending in a number (`docs`, `2026`, `v5`). So these
+rules do **not** catch a secret without digits, or one shaped like such a path (`word_123456789012345678`). Other
+rules may still match it. UUIDs, commit hashes and links holding a random ID are still masked.
 
 ```yaml
 output_validation:

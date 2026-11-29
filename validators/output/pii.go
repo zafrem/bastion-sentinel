@@ -4,8 +4,10 @@ package output
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/zafrem/bastion-sentinel/config"
 	"github.com/zafrem/bastion-sentinel/types"
@@ -34,6 +36,9 @@ func plausible(ruleID, response string, start, end int) bool {
 	if needsDigit[ruleID] && !strings.ContainsAny(response[start:end], "0123456789") {
 		return false
 	}
+	if anyRun[ruleID] && !looksSecret(response[start:end]) {
+		return false
+	}
 	// Six to nine characters out of a longer word or number are not a passport number. Only ASCII letters and digits
 	// continue a word here, so a number with a Korean particle attached is still found.
 	if ruleID == "generic_passport" &&
@@ -41,6 +46,30 @@ func plausible(ruleID, response string, start, end int) bool {
 		return false
 	}
 	return true
+}
+
+// anyRun are the rules for secrets of no known shape: they find any long run of letters, digits and punctuation.
+var anyRun = map[string]bool{"generic_token_01": true, "generic_api_key_01": true}
+
+// runSeparators is the punctuation those rules let into a run.
+const runSeparators = "/._-=+"
+
+// plainPart is a word, a number or a word ending in a number, such as "docs", "2026" or "v5".
+var plainPart = regexp.MustCompile(`^[A-Za-z]*[0-9]*$`)
+
+// looksSecret judges such a run, which may as well be a path, a link or a long word. A secret mixes letters and digits, and is not made up of plain parts between separators.
+func looksSecret(run string) bool {
+	if !strings.ContainsAny(run, "0123456789") || !strings.ContainsFunc(run, unicode.IsLetter) {
+		return false
+	}
+	// Punctuation around the run, such as the full stop ending a sentence, separates nothing.
+	run = strings.Trim(run, runSeparators)
+	separator := func(r rune) bool { return strings.ContainsRune(runSeparators, r) }
+	if !strings.ContainsFunc(run, separator) {
+		return true
+	}
+	return slices.ContainsFunc(strings.FieldsFunc(run, separator),
+		func(part string) bool { return !plainPart.MatchString(part) })
 }
 
 func isASCIIAlnum(b byte) bool {
