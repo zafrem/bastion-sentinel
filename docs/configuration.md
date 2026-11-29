@@ -171,9 +171,10 @@ rules that only hint at an attack, such as a mention of the topic.
 
 Rules are matched against the query as sent and against decoded or normalised views of it: base64, hex
 and URL-encoded text (up to two layers), text with invisible characters removed, and full-width letters
-folded to ASCII. A match inside decoded text is reported as `decoded(base64)` etc. in `method`. Only the
-first 64 KiB of a query is scanned, and up to eight encoded fragments in each pass; a retrieved document is
-scanned whole, and every encoded fragment in it is decoded.
+folded to ASCII. A match inside decoded text is reported as `decoded(base64)` etc. in `method`. Every
+encoded fragment is decoded, whatever its length and however many there are. Only the first 64 KiB of a query
+is scanned; a retrieved document is scanned whole. An encoded fragment with other characters glued to it (as in
+`abc` followed by base64) is not recognised.
 
 ### `prompt_injection.ml_model`
 

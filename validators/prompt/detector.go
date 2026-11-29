@@ -101,7 +101,7 @@ func (d *Detector) detect(text string, document bool, exempt func(patternID stri
 	// an attack does not hide it from the rules.
 	var cands []Candidate
 	if document {
-		cands = documentCandidates(text)
+		cands = views(text)
 	} else {
 		cands = Candidates(text)
 	}
