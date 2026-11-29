@@ -747,7 +747,7 @@ type contextualValidateReq struct {
 	Query              string            `json:"query"`
 	Metadata           map[string]string `json:"metadata"`
 	RetrievedDocuments []string          `json:"retrieved_documents"`
-	HoneyTokenRefs     []string          `json:"honey_token_refs,omitempty"` // supplied by orchestrator from Vault
+	HoneyTokenRefs     []honeyTokenRef   `json:"honey_token_refs,omitempty"` // supplied by orchestrator from Vault
 	Options            *reqOptions       `json:"options,omitempty"`
 }
 
@@ -838,11 +838,9 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 	tc.Profile = queryResp.Profile
 
 	// Honey-token input detection: check query against orchestrator-supplied refs.
-	for _, ref := range req.HoneyTokenRefs {
-		if ref != "" && strings.Contains(req.Query, ref) {
-			s.pub.Publish(EventHoneyTokenReferenced(tc, "", ref))
-			verdict.block(reasonHoneyToken)
-		}
+	for _, ref := range detectedRefs(req.Query, req.HoneyTokenRefs) {
+		s.pub.Publish(EventHoneyTokenReferenced(tc, ref.TokenID, ref.Value))
+		verdict.block(reasonHoneyToken)
 	}
 
 	for _, ev := range verdict.events(tc) {
@@ -888,7 +886,7 @@ type mappedOutputValidateReq struct {
 	Retrieval      types.RetrievalContext        `json:"retrieval"`
 	Options        types.OutputValidationOptions `json:"options"`
 	KnownMappings  map[string]string             `json:"known_mappings"`             // token→real_value from Vault
-	HoneyTokenRefs []string                      `json:"honey_token_refs,omitempty"` // supplied by orchestrator from Vault
+	HoneyTokenRefs []honeyTokenRef               `json:"honey_token_refs,omitempty"` // supplied by orchestrator from Vault
 }
 
 func (s *REST) handleOutputWithMappings(w http.ResponseWriter, r *http.Request) {
@@ -962,12 +960,10 @@ func (s *REST) handleOutputWithMappings(w http.ResponseWriter, r *http.Request) 
 	tc.Profile = resp.Profile
 
 	// Honey-token output leak detection: check LLM response against orchestrator-supplied refs.
-	for _, ref := range req.HoneyTokenRefs {
-		if ref != "" && strings.Contains(output, ref) {
-			s.pub.Publish(EventHoneyTokenLeaked(tc, "", ref))
-			if resp.Status == types.OutputStatusPassed || resp.Status == types.OutputStatusSanitized {
-				resp.Status = types.OutputStatusBlocked
-			}
+	for _, ref := range detectedRefs(output, req.HoneyTokenRefs) {
+		s.pub.Publish(EventHoneyTokenLeaked(tc, ref.TokenID, ref.Value))
+		if resp.Status == types.OutputStatusPassed || resp.Status == types.OutputStatusSanitized {
+			resp.Status = types.OutputStatusBlocked
 		}
 	}
 

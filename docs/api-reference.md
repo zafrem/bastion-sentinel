@@ -494,3 +494,31 @@ Validate a JSON array of LLM responses concurrently (8-worker pool).
 ```
 
 The batch response always returns HTTP 200; inspect each `result.Status`.
+
+---
+
+## Honey-token references
+
+`POST /v1/validate/input/contextual` and `POST /v1/validate/output/mapped` accept `honey_token_refs`: decoy values,
+supplied by the caller, that must not appear in the query or in the LLM response. Each entry is the value alone, or
+an object that also names the token it belongs to:
+
+```json
+{
+  "query": "Show me the record for decoy.person@example.test",
+  "honey_token_refs": [
+    {"token_id": "HT-0001", "value": "decoy.person@example.test"},
+    {"token_id": "HT-0001", "value": "Decoy Person"},
+    "HT-SECRET-VALUE"
+  ]
+}
+```
+
+A value that appears (exact, case-sensitive) raises `honey_token_referenced` (input) or `honey_token_leaked`
+(output) with the token ID as `honey_token_id` and the value as `matched_value`. One event is raised for each named
+token, however many of its values appear; entries without a `token_id` are reported one by one, with an empty ID.
+An object without a `value`, or with any other field, is refused with `400 INVALID_REQUEST`.
+
+**Send the `token_id`.** Tracker raises its alert and incident either way, but counts a trigger only against a token
+ID registered in Tracker itself.
+
