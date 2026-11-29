@@ -514,6 +514,12 @@ an object that also names the token it belongs to:
 }
 ```
 
+In the output check the value is looked for in the response as the model wrote it, so it is found even when another
+check masks it. A leak always ends in `403` with status `BLOCKED`, and the reply holds none of the answer:
+`ValidatedResponse` is a content policy message (as is the user notice, which does not mention honey-tokens),
+`Modifications` and `UngroundedClaims` are empty, and PII findings have no `OriginalValue`. The checks still say what
+else they found.
+
 A value that appears (exact, case-sensitive) raises `honey_token_referenced` (input) or `honey_token_leaked`
 (output) with the token ID as `honey_token_id` and the value as `matched_value`. One event is raised for each named
 token, however many of its values appear; entries without a `token_id` are reported one by one, with an empty ID.

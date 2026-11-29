@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/zafrem/bastion-sentinel/types"
 )
 
 // honeyTokenRef is a decoy value to look for in a query or a response. A caller that knows which honey-token it
@@ -33,6 +35,22 @@ func (r *honeyTokenRef) UnmarshalJSON(raw []byte) error {
 	}
 	*r = honeyTokenRef(o)
 	return nil
+}
+
+// withhold blocks a response that leaked a honey-token, whatever the checks made of it, and takes the answer out of
+// the reply, including what the checks quote from it. The reply reads like any content policy block, so that it does
+// not tell the end user that a decoy was touched.
+func withhold(resp *types.OutputValidateResponse, notice *types.UserNotice) {
+	resp.Status = types.OutputStatusBlocked
+	resp.ValidatedResponse = "This response has been blocked due to content policy violations."
+	resp.Notice = notice
+	resp.Modifications = nil
+	for _, findings := range [][]types.PIIIncident{resp.Checks.PIICheck.Incidents, resp.Checks.PIICheck.Reported} {
+		for i := range findings {
+			findings[i].OriginalValue = ""
+		}
+	}
+	resp.Checks.HallucinationCheck.UngroundedClaims = nil
 }
 
 // detectedRefs returns the references to report: those whose value appears in text, one for each named token

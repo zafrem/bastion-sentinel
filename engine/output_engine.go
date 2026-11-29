@@ -85,6 +85,11 @@ func (e *OutputEngine) Validate(req types.OutputValidateRequest) types.OutputVal
 	return resp
 }
 
+// BlockedNotice is the end-user notice for a block decided outside the engine, as detailed as the profile allows.
+func (e *OutputEngine) BlockedNotice(profile, code, referenceID string) *types.UserNotice {
+	return types.NewNotice(e.byProfile[profile].noticeDetail, types.NoticeBlocked, code, referenceID, 0)
+}
+
 func (e *outputEngine) Validate(req types.OutputValidateRequest) types.OutputValidateResponse {
 	start := time.Now()
 

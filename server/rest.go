@@ -959,12 +959,13 @@ func (s *REST) handleOutputWithMappings(w http.ResponseWriter, r *http.Request) 
 	)
 	tc.Profile = resp.Profile
 
-	// Honey-token output leak detection: check LLM response against orchestrator-supplied refs.
-	for _, ref := range detectedRefs(output, req.HoneyTokenRefs) {
-		s.pub.Publish(EventHoneyTokenLeaked(tc, ref.TokenID, ref.Value))
-		if resp.Status == types.OutputStatusPassed || resp.Status == types.OutputStatusSanitized {
-			resp.Status = types.OutputStatusBlocked
+	// Honey-token output leak detection: check LLM response against orchestrator-supplied refs. It reads the
+	// response as the model wrote it: a value that a check above masked or replaced has leaked all the same.
+	if leaked := detectedRefs(req.LLMResponse, req.HoneyTokenRefs); len(leaked) > 0 {
+		for _, ref := range leaked {
+			s.pub.Publish(EventHoneyTokenLeaked(tc, ref.TokenID, ref.Value))
 		}
+		withhold(&resp, outEng.BlockedNotice(resp.Profile, types.CodeContentPolicy, req.RequestID))
 	}
 
 	action := ""
