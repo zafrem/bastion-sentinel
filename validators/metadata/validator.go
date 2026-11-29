@@ -42,7 +42,12 @@ func New(cfg config.MetadataValidationConfig) (*Validator, error) {
 	return v, nil
 }
 
+// Validate checks the metadata against the configured rules. With the checks disabled, only the size limits apply.
 func (v *Validator) Validate(metadata map[string]string, query string) types.MetadataCheckResult {
+	if !v.cfg.Enabled {
+		return result(sizeErrors(metadata, query))
+	}
+
 	// required field presence check — fail fast
 	var missing []string
 	for _, field := range v.cfg.RequiredFields {
@@ -91,14 +96,22 @@ func (v *Validator) Validate(metadata map[string]string, query string) types.Met
 	// business rules
 	errs = append(errs, v.checkBusinessRules(metadata)...)
 
-	// payload size limits
+	return result(append(errs, sizeErrors(metadata, query)...))
+}
+
+// sizeErrors applies the payload size limits.
+func sizeErrors(metadata map[string]string, query string) []string {
+	var errs []string
 	if utf8.RuneCountInString(query) > 10000 {
 		errs = append(errs, "query: exceeds maximum length of 10000 characters")
 	}
 	if metadataByteSize(metadata) > 4096 {
 		errs = append(errs, "metadata: total payload exceeds 4KB limit")
 	}
+	return errs
+}
 
+func result(errs []string) types.MetadataCheckResult {
 	status := types.StatusPassed
 	if len(errs) > 0 {
 		status = types.StatusBlocked

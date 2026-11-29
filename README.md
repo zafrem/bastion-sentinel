@@ -43,6 +43,12 @@ The server starts with a built-in default configuration (REST `:8080`, gRPC
 `:9090`). To override it, pass a YAML file with `--config <path>`; see the
 configurable keys below.
 
+### Running it for yourself
+By default every request must say who sent it (`tenant_id`, `user_id`, `context_id`, `timestamp`). If you are the
+only user, for example in front of a local LLM, set `metadata_validation.enabled: false` in the config file and send
+just a query. Injection detection stays on. Sentinel listens on every network interface, so also set
+`SENTINEL_AUTH_TOKEN` or firewall its ports. See [configuration](docs/configuration.md#metadata_validation).
+
 ### Configurable detection patterns
 The regexes used by the output validators and industry compliance filters are
 externalized to the YAML config — override them without touching code. Every

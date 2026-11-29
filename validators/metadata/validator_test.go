@@ -183,3 +183,27 @@ func TestValidate_UserIDFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestValidate_Disabled(t *testing.T) {
+	cfg := config.Default().MetadataValidation
+	cfg.Enabled = false
+	v, err := metadata.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, m := range map[string]map[string]string{
+		"no metadata":           nil,
+		"values breaking rules": {"tenant_id": "A", "user_id": "root", "context_id": "x", "timestamp": "yesterday"},
+	} {
+		if r := v.Validate(m, "query"); r.Status != types.StatusPassed || len(r.MissingFields)+len(r.FormatErrors) != 0 {
+			t.Errorf("%s: %s missing=%v errors=%v", name, r.Status, r.MissingFields, r.FormatErrors)
+		}
+	}
+	// The size limits protect the service rather than check identity, so they stay.
+	if r := v.Validate(nil, strings.Repeat("a", 10001)); r.Status != types.StatusBlocked {
+		t.Errorf("over-long query: %s, want BLOCKED", r.Status)
+	}
+	if r := v.Validate(map[string]string{"note": strings.Repeat("a", 4097)}, "query"); r.Status != types.StatusBlocked {
+		t.Errorf("oversized metadata: %s, want BLOCKED", r.Status)
+	}
+}

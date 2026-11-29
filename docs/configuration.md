@@ -178,6 +178,29 @@ slow or answers off-format, the query is scored by the rules and the heuristic a
 `backend`, `provider`, or a missing `endpoint`/`model` stops startup, and on `SIGHUP` keeps the previous
 configuration.
 
+### `metadata_validation`
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `enabled` | `true` | `false` switches off the required fields, field rules and business rules |
+| `required_fields` | `tenant_id`, `user_id`, `context_id`, `timestamp` | Fields every request must carry |
+| `field_rules`, `business_rules` | see the schema above | Format rules and checks on the values |
+
+**Running it for yourself**, for example in front of a local LLM, you can send just a query:
+
+```yaml
+metadata_validation:
+  enabled: false
+```
+
+Injection detection and the size limits (query of at most 10,000 characters, metadata of at most 4 KB) still apply.
+Leave the checks on when more than one person can reach Sentinel: without them, requests need not say who sent
+them. A policy profile can set `enabled` for its own tenants, but a request chooses its tenant, so keep the base and
+default profile as strict as your least trusted caller needs.
+
+Sentinel listens on every network interface. Even for a single user, set `server.auth_token` (or
+`SENTINEL_AUTH_TOKEN`), or keep the ports closed to the network with a firewall.
+
 ### `policy`
 
 Policy profiles hold different callers to different controls with one running Sentinel, for example staff
