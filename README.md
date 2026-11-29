@@ -51,9 +51,11 @@ just a query. Injection detection stays on. Sentinel listens on every network in
 
 ### Configurable detection patterns
 The regexes used by the output validators and industry compliance filters are
-externalized to the YAML config — override them without touching code. Every
-field is optional; when omitted the built-in default is used, and an invalid
-override falls back to the default. Available keys:
+externalized to the YAML config — override them without touching code. The
+pattern fields are optional; when omitted the built-in default is used. An invalid
+regex under `output_validation` falls back to the default. Under `industry` it is
+an error: Sentinel refuses to start or reload (see
+[configuration](docs/configuration.md#industry)). Available keys:
 
 ```yaml
 output_validation:
@@ -71,8 +73,7 @@ industry:
   filters:
     - builtin: hipaa
       action_on_match: redact
-      patterns: []     # empty → DefaultHIPAAPatterns
-      keywords: []
+      patterns: []     # empty → DefaultHIPAAPatterns (itar takes keywords instead)
 ```
 
 ## Documentation

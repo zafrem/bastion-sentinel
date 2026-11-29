@@ -16,8 +16,8 @@ import (
 	"github.com/zafrem/bastion-sentinel/types"
 )
 
-// buildIndustryRegistry sets up the configured filters. It refuses a tenant list that would, without saying so, leave
-// the tenant with fewer filters than it asks for.
+// buildIndustryRegistry sets up the configured filters. It refuses a filter that would not work as written, and a
+// tenant list that would, without saying so, leave the tenant with fewer filters than it asks for.
 func buildIndustryRegistry(cfg *config.Config) (*industry.Registry, error) {
 	reg := industry.NewRegistry()
 	if !cfg.Industry.Enabled {
@@ -25,20 +25,22 @@ func buildIndustryRegistry(cfg *config.Config) (*industry.Registry, error) {
 	}
 	// known holds the names a tenant list may use.
 	known := map[string]bool{}
-	for _, fc := range cfg.Industry.Filters {
+	for i, fc := range cfg.Industry.Filters {
 		if fc.Mode == "async" {
 			// Listing an audit-only filter is allowed, though none does anything yet.
 			known[fc.ID], known[fc.Builtin] = true, true
 			continue
 		}
-		if fc.Builtin != "" {
-			f := industry.NewBuiltinWithOverrides(fc.Builtin, fc.ActionOnMatch, fc.Patterns, fc.Keywords)
-			if f != nil {
-				reg.RegisterFilterAs(fc.ID, f)
-				known[fc.ID], known[f.ID()] = true, true
-			}
-		}
 		// PluginPath support (future: use plugin.Open)
+		if fc.PluginPath != "" {
+			return nil, fmt.Errorf("industry.filters[%d]: plugins are not supported, so this filter would do nothing", i)
+		}
+		if err := industry.Check(fc.Builtin, fc.Patterns, fc.Keywords); err != nil {
+			return nil, fmt.Errorf("industry.filters[%d]: %w", i, err)
+		}
+		f := industry.NewBuiltinWithOverrides(fc.Builtin, fc.ActionOnMatch, fc.Patterns, fc.Keywords)
+		reg.RegisterFilterAs(fc.ID, f)
+		known[fc.ID], known[f.ID()] = true, true
 	}
 	delete(known, "") // an entry without an id or a builtin has no such name
 	for _, tenantID := range slices.Sorted(maps.Keys(cfg.Industry.TenantOverrides)) {

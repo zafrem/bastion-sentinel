@@ -311,8 +311,11 @@ A tenant listed in `tenant_overrides` gets the filters its list names, in that o
 filter by the `id` you gave it, or by its `builtin` name, which selects every entry of that builtin. Sentinel refuses
 to start, or to reload, when a list names no configured filter or when a tenant's entry has no `filters` list.
 
-`patterns` (or `keywords` for `itar`) replace a filter's built-in set; keywords match whatever the capitals. A filter
-with `mode: async` does nothing yet. A reload applies a changed section to every input check. Switch one filter off for
+`patterns` (or `keywords` for `itar`) replace a filter's built-in set; keywords match whatever the capitals. Sentinel
+also refuses an enabled section in which a filter would not work as written: an unknown `builtin`, an invalid or empty
+pattern, an empty keyword, `keywords` given to a filter that takes patterns (or the reverse), or a `plugin_path`, which
+is not supported. A filter with `mode: async` does nothing yet and is not checked. A reload applies a changed section to
+every input check. Switch one filter off for
 a tenant for a limited time with the exception rule `sentinel.industry:<builtin>`.
 
 ### `cache`
