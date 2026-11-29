@@ -20,6 +20,33 @@ type piiRule struct {
 	reportOnly bool
 }
 
+// The bundled pattern engine writes its rules to judge a value on its own, but a response is searched, so a rule
+// made of bare letters and digits also finds ordinary words. No identity number is without a digit.
+var needsDigit = map[string]bool{
+	"generic_passport":           true,
+	"germany_personalausweis_01": true,
+	"passport_germany_01":        true,
+	"passport_uk_01":             true,
+}
+
+// plausible reports whether what a rule found in response[start:end] can be the thing the rule looks for.
+func plausible(ruleID, response string, start, end int) bool {
+	if needsDigit[ruleID] && !strings.ContainsAny(response[start:end], "0123456789") {
+		return false
+	}
+	// Six to nine characters out of a longer word or number are not a passport number. Only ASCII letters and digits
+	// continue a word here, so a number with a Korean particle attached is still found.
+	if ruleID == "generic_passport" &&
+		(start > 0 && isASCIIAlnum(response[start-1]) || end < len(response) && isASCIIAlnum(response[end])) {
+		return false
+	}
+	return true
+}
+
+func isASCIIAlnum(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
+}
+
 // PIIDetector finds and sanitizes PII re-emergence in LLM responses.
 type PIIDetector struct {
 	rules           []piiRule
@@ -81,6 +108,9 @@ func (d *PIIDetector) CheckWithMappings(response string, knownMappings map[strin
 	for _, rule := range d.rules {
 		matches := rule.re.FindAllStringIndex(response, -1)
 		for _, loc := range matches {
+			if !plausible(rule.id, response, loc[0], loc[1]) {
+				continue
+			}
 			if rule.reportOnly {
 				reported = append(reported, types.PIIIncident{
 					PIIType: rule.name, RuleIDs: []string{rule.id},

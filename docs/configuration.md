@@ -357,6 +357,11 @@ Controls the Sentinel-OUT pipeline. All sub-sections are enabled by default.
 and every check reports `SKIPPED`. `/v1/validate/output/mapped` still masks the `known_mappings` and blocks on the
 `honey_token_refs` that a request supplies.
 
+The bundled PII rules judge any run of text that fits their pattern, so a few are narrowed: the identity number rules
+`generic_passport`, `germany_personalausweis_01`, `passport_germany_01` and `passport_uk_01` need at least one digit,
+and `generic_passport` has to be a word of its own. A bare number of six to nine digits is still masked, and so are
+long paths, links and names (rule `generic_token_01`).
+
 ```yaml
 output_validation:
   enabled: true
