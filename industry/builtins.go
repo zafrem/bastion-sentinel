@@ -3,6 +3,7 @@ package industry
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -92,6 +93,10 @@ func (f *ITARFilter) Filter(_ context.Context, req FilterRequest) (FilterDecisio
 	lower := strings.ToLower(req.Text)
 	for _, kw := range f.keywords {
 		if strings.Contains(lower, kw) {
+			if f.action == FilterRedact {
+				return FilterDecision{Allowed: true, Action: FilterRedact, Reason: "itar_controlled_term_detected",
+					Modified: redactKeywords(req.Text, f.keywords, "[ITAR-REDACTED]")}, nil
+			}
 			return FilterDecision{
 				Allowed: false,
 				Action:  f.action,
@@ -193,11 +198,45 @@ func matchAndDecide(text string, patterns []*regexp.Regexp, action FilterAction,
 	for _, re := range patterns {
 		if re.MatchString(text) {
 			if action == FilterRedact {
-				redacted := re.ReplaceAllString(text, placeholder)
-				return FilterDecision{Allowed: true, Action: FilterRedact, Reason: reason, Modified: redacted}, nil
+				return FilterDecision{Allowed: true, Action: FilterRedact, Reason: reason,
+					Modified: redact(text, patterns, placeholder)}, nil
 			}
 			return FilterDecision{Allowed: false, Action: action, Reason: reason}, nil
 		}
 	}
 	return FilterDecision{Allowed: true}, nil
+}
+
+// redact replaces every part of the text that a pattern matches. All the patterns read the text as it came, so none
+// of them matches inside a placeholder, and matches that overlap are replaced together.
+func redact(text string, patterns []*regexp.Regexp, placeholder string) string {
+	var spans [][]int
+	for _, re := range patterns {
+		spans = append(spans, re.FindAllStringIndex(text, -1)...)
+	}
+	slices.SortFunc(spans, func(a, b []int) int { return a[0] - b[0] })
+	var out strings.Builder
+	done := 0 // how much of the text is dealt with
+	for _, span := range spans {
+		start, end := span[0], span[1]
+		if start == end {
+			continue
+		}
+		if start >= done {
+			out.WriteString(text[done:start])
+			out.WriteString(placeholder)
+		}
+		done = max(done, end)
+	}
+	out.WriteString(text[done:])
+	return out.String()
+}
+
+// redactKeywords replaces every occurrence of every keyword, whatever its capitals.
+func redactKeywords(text string, keywords []string, placeholder string) string {
+	patterns := make([]*regexp.Regexp, 0, len(keywords))
+	for _, kw := range keywords {
+		patterns = append(patterns, regexp.MustCompile("(?i)"+regexp.QuoteMeta(kw)))
+	}
+	return redact(text, patterns, placeholder)
 }

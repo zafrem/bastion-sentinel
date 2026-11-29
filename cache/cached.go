@@ -38,6 +38,11 @@ func (cv *CachedValidator) Validate(req types.ValidateRequest) types.ValidateRes
 	if cached, ok := cv.cache.Get(key); ok {
 		// preserve the caller's request ID in the returned response
 		cached.RequestID = req.RequestID
+		if cached.Notice != nil {
+			notice := *cached.Notice // the stored one stays as it is
+			notice.ReferenceID = req.RequestID
+			cached.Notice = &notice
+		}
 		cacheHitsTotal.WithLabelValues(cached.Profile).Inc()
 		return cached
 	}

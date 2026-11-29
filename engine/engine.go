@@ -7,6 +7,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/zafrem/bastion-sentinel/config"
+	"github.com/zafrem/bastion-sentinel/industry"
 	"github.com/zafrem/bastion-sentinel/ml"
 	"github.com/zafrem/bastion-sentinel/types"
 	"github.com/zafrem/bastion-sentinel/validators/metadata"
@@ -20,6 +21,7 @@ type Engine struct {
 	byProfile map[string]*inputEngine // "" is the base configuration
 	tenants   map[string]string
 	def       string
+	industry  *industry.Registry
 }
 
 // inputEngine is the controls of one profile.
@@ -35,7 +37,8 @@ func New(cfg *config.Config) (*Engine, error) {
 	if err := cfg.CheckPolicy(); err != nil {
 		return nil, err
 	}
-	e := &Engine{byProfile: map[string]*inputEngine{}, tenants: cfg.Policy.Tenants, def: cfg.Policy.DefaultProfile}
+	e := &Engine{byProfile: map[string]*inputEngine{}, tenants: cfg.Policy.Tenants, def: cfg.Policy.DefaultProfile,
+		industry: buildIndustryRegistry(cfg)}
 	for _, name := range append([]string{""}, cfg.ProfileNames()...) {
 		pc, err := cfg.ProfileConfig(name)
 		if err != nil {
@@ -87,7 +90,12 @@ func newInputEngine(cfg *config.Config) (*inputEngine, error) {
 // Validate holds the request to the profile its tenant maps to and says which one in the response.
 func (e *Engine) Validate(req types.ValidateRequest) types.ValidateResponse {
 	profile := e.profileFor(req.Metadata["tenant_id"])
-	resp := e.byProfile[profile].Validate(req)
+	ie := e.byProfile[profile]
+	resp := ie.Validate(req)
+	// The industry filters judge what the user asks, not the documents retrieved for it.
+	if resp.Status != types.StatusBlocked && !req.Document {
+		e.applyIndustry(req, &resp, ie.noticeDetail)
+	}
 	resp.Profile = profile
 	return resp
 }

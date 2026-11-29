@@ -160,8 +160,7 @@ The batch response always returns HTTP 200 regardless of individual verdicts; in
 
 Each item is recorded like a single request: the same events, hooks and metrics, with its own trace unless the call
 carries `X-Trace-ID`. [Notifications](configuration.md#notifications) are the exception: one per batch.
-Industry filters are not applied to batch items. So far only `POST /v1/sentinel/validate/input` and its alias
-`POST /v1/validate` apply them, not the batch, contextual or gRPC checks.
+[Industry filters](#industry-filters) apply to each item.
 
 ---
 
@@ -271,6 +270,8 @@ On reload failure:
 |--------|-------------|
 | `X-Request-ID` | Echoed from request header or generated as a UUID v4 |
 | `Content-Type` | Always `application/json` |
+| `X-Industry-Redacted` | An industry filter redacted the query; one value per filter (single and contextual input checks) |
+| `X-Industry-Flag` | Why an industry filter flagged the query; one value per filter (single and contextual input checks) |
 
 ---
 
@@ -505,6 +506,26 @@ Validate a JSON array of LLM responses concurrently (8-worker pool).
 
 The batch response always returns HTTP 200; inspect each `result.Status`.
 Each item sends the same events as a single output check.
+
+---
+
+## Industry filters
+
+Every input check applies the tenant's [industry filters](configuration.md#industry) to the query, once the injection
+and metadata checks have passed it. Retrieved documents are not filtered.
+
+| Action | Single and contextual REST | REST batch item | gRPC |
+|--------|----------------------------|-----------------|------|
+| `block` | HTTP 422 `INDUSTRY_FILTER_BLOCKED` with a user notice | `status: BLOCKED`, `industry` and a user notice | `BLOCKED`, `error_message` starting `INDUSTRY_FILTER_BLOCKED:` |
+| `redact` | `extracted_data.cleaned_query` redacted; header | `cleaned_query` redacted; `industry` | `cleaned_query` redacted |
+| `flag` | header | `industry` | recorded in events only |
+
+`redact` changes only `cleaned_query`: **pass that on, not the query you sent.** Responses that list findings do so as
+`"industry": [{"filter_id": "hipaa", "action": "redacted", "reason": "hipaa_phi_detected"}]`.
+
+Each finding sends an `industry_filter_blocked`, `_redacted` or `_flagged` event and hook. A contextual request that an
+injection or a honey-token blocked as well is answered as that block (HTTP 403), and the filter's event then has the
+status `detected`, so that the request counts as one block.
 
 ---
 

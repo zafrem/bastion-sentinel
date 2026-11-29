@@ -31,6 +31,12 @@ func TestEventSamples(t *testing.T) {
 		"EventHoneyTokenLeaked":       {EventHoneyTokenLeaked(tc, "HT-0001", "decoy")},
 		"EventIndustryFilterBlocked":  {EventIndustryFilterBlocked(tc, "finance", "reason")},
 		"EventIndustryFilterRedacted": {EventIndustryFilterRedacted(tc, "finance", "reason")},
+		"EventIndustryFilterFlagged":  {EventIndustryFilterFlagged(tc, "finance", "reason")},
+		"EventIndustryFilter": {
+			EventIndustryFilter(tc, types.IndustryFinding{FilterID: "finance", Action: types.IndustryBlocked, Reason: "reason"}),
+			EventIndustryFilter(tc, types.IndustryFinding{FilterID: "finance", Action: types.IndustryRedacted, Reason: "reason"}),
+			EventIndustryFilter(tc, types.IndustryFinding{FilterID: "finance", Action: types.IndustryFlagged, Reason: "reason"}),
+		},
 	}
 
 	// A constructor missing from the table would escape the contract test.

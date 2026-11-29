@@ -25,6 +25,7 @@ type inputVerdict struct {
 	prompt    types.PromptCheckResult // the highest-scoring check among the query and any documents
 	metadata  types.MetadataCheckResult
 	reasons   []string // causes other than injection
+	industry  []types.IndustryFinding
 }
 
 func newVerdict(query types.ValidateResponse) inputVerdict {
@@ -33,6 +34,7 @@ func newVerdict(query types.ValidateResponse) inputVerdict {
 		injection: query.PromptCheck.Status == types.StatusBlocked,
 		prompt:    query.PromptCheck,
 		metadata:  query.MetadataCheck,
+		industry:  query.Industry,
 	}
 	if query.MetadataCheck.Status == types.StatusBlocked {
 		v.reasons = []string{reasonMetadataInvalid}
@@ -64,8 +66,32 @@ func (v *inputVerdict) block(reason string) {
 	}
 }
 
-// events returns the security events the verdict calls for; there are none for a clean request.
+// industryBlocked reports whether an industry filter blocked the query.
+func (v inputVerdict) industryBlocked() bool {
+	return slices.ContainsFunc(v.industry, func(f types.IndustryFinding) bool { return f.Action == types.IndustryBlocked })
+}
+
+// onlyIndustry reports whether an industry filter is all that blocked the request.
+func (v inputVerdict) onlyIndustry() bool {
+	return v.industryBlocked() && !v.injection && len(v.reasons) == 0
+}
+
+// events returns the security events the verdict calls for; there are none for a clean request. A blocked request
+// has one event saying "blocked", which is what gets counted: where an industry filter blocked a request that something
+// else blocked too, the filter's event says "detected".
 func (v inputVerdict) events(tc TraceContext) []SentinelEvent {
+	out := v.coreEvents(tc)
+	for _, f := range v.industry {
+		ev := EventIndustryFilter(tc, f)
+		if f.Action == types.IndustryBlocked && !v.onlyIndustry() {
+			ev.Status, ev.ActionTaken = "detected", ""
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
+func (v inputVerdict) coreEvents(tc TraceContext) []SentinelEvent {
 	if v.injection {
 		return []SentinelEvent{EventInjectionBlocked(tc, v.prompt.RiskScore, strings.Join(v.prompt.MatchedPatterns, ","))}
 	}
@@ -73,7 +99,7 @@ func (v inputVerdict) events(tc TraceContext) []SentinelEvent {
 	if v.prompt.RiskScore > suspicionScore {
 		out = append(out, EventInjectionDetected(tc, v.prompt.RiskScore, v.prompt.MatchedPatterns))
 	}
-	if v.blocked {
+	if v.blocked && !v.onlyIndustry() {
 		out = append(out, EventRequestBlocked(tc, v.reasons, v.metadata.MissingFields, v.metadata.FormatErrors))
 	}
 	return out

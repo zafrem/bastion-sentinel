@@ -289,6 +289,29 @@ Choosing the levers: lowering `block_threshold` to 0.5 was measured to refuse si
 extra attack caught with the built-in scorer. Turning on the LLM judge for the stricter profile caught all
 six hard attacks and refused nothing, at about 1.5 s per query. Measure before you pick.
 
+### `industry`
+
+Filters for particular kinds of regulated data, off by default. See
+[what each action does](api-reference.md#industry-filters).
+
+```yaml
+industry:
+  enabled: true
+  filters:
+    - builtin: gdpr            # hipaa | gdpr | pci | itar
+      action_on_match: block   # block (default) | redact | flag
+    - builtin: hipaa
+      action_on_match: redact
+  tenant_overrides:
+    lab-tenant:
+      filters: [hipaa]         # the builtin names; an empty list means none
+```
+
+Name the filters in `tenant_overrides` by their `builtin` name, not by an `id` you gave them: a name that matches no
+filter is ignored. `patterns` (or `keywords` for `itar`) replace a filter's built-in set. A filter with `mode: async`
+does nothing yet. A reload applies a changed section to every input check. Switch one filter off for a tenant for a
+limited time with the exception rule `sentinel.industry:<builtin>`.
+
 ### `cache`
 
 | Field | Default | Description |

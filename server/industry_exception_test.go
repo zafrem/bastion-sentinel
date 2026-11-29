@@ -21,7 +21,7 @@ import (
 	"github.com/zafrem/bastion-sentinel/server"
 )
 
-func industryREST(t *testing.T) *server.REST {
+func industryREST(t *testing.T) (*server.REST, *cache.CachedValidator) {
 	t.Helper()
 	cfg := config.Default()
 	cfg.Industry = config.IndustryConfig{Enabled: true, Filters: []config.IndustryFilterConfig{
@@ -38,7 +38,7 @@ func industryREST(t *testing.T) *server.REST {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return srv
+	return srv, val
 }
 
 func postValidate(srv *server.REST, tenant string) (int, map[string]any) {
@@ -61,7 +61,7 @@ func postValidate(srv *server.REST, tenant string) (int, map[string]any) {
 }
 
 func TestIndustryFilter_BlockCarriesNoticeAndCanBeExempted(t *testing.T) {
-	srv := industryREST(t)
+	srv, val := industryREST(t)
 
 	code, out := postValidate(srv, "acme")
 	if code != http.StatusUnprocessableEntity {
@@ -74,6 +74,7 @@ func TestIndustryFilter_BlockCarriesNoticeAndCanBeExempted(t *testing.T) {
 
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	c, _ := exceptions.NewClient("sentinel", base64.StdEncoding.EncodeToString(pub), filepath.Join(t.TempDir(), "e.json"))
+	c.SetOnChange(func() { _ = val.Flush() }) // as cmd/sentinel does: a new exception does not wait out the cache
 	engine.SetExceptions(c)
 	t.Cleanup(func() { engine.SetExceptions(nil) })
 	env, _ := exceptions.Sign(priv, exceptions.Payload{Kind: "update", IssuedAt: time.Now(), Exceptions: []exceptions.Exception{{

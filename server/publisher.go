@@ -289,6 +289,26 @@ func EventIndustryFilterBlocked(tc TraceContext, filterID, reason string) Sentin
 	return ev
 }
 
+// EventIndustryFilter records what an industry filter did about a query.
+func EventIndustryFilter(tc TraceContext, f types.IndustryFinding) SentinelEvent {
+	switch f.Action {
+	case types.IndustryBlocked:
+		return EventIndustryFilterBlocked(tc, f.FilterID, f.Reason)
+	case types.IndustryRedacted:
+		return EventIndustryFilterRedacted(tc, f.FilterID, f.Reason)
+	}
+	return EventIndustryFilterFlagged(tc, f.FilterID, f.Reason)
+}
+
+func EventIndustryFilterFlagged(tc TraceContext, filterID, reason string) SentinelEvent {
+	ev := newEvent(tc, "industry_filter_flagged", "info", "security", map[string]interface{}{
+		"filter_id": filterID,
+		"reason":    reason,
+	})
+	ev.Status = "flagged"
+	return ev
+}
+
 func EventIndustryFilterRedacted(tc TraceContext, filterID, reason string) SentinelEvent {
 	ev := newEvent(tc, "industry_filter_redacted", "info", "security", map[string]interface{}{
 		"filter_id": filterID,

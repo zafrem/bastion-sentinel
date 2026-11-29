@@ -9,17 +9,23 @@ import (
 	"github.com/zafrem/bastion-sentinel/types"
 )
 
-// recordInput sends the events and hooks of one input check. mode names the path that ran it.
-func recordInput(ctx context.Context, pub *EventPublisher, hm *hooks.Manager, tc TraceContext, mode string, resp types.ValidateResponse) {
+// recordInput sends the events and hooks of one input check, given its response and the verdict on everything the
+// request carried. mode names the path that ran it.
+func recordInput(ctx context.Context, pub *EventPublisher, hm *hooks.Manager, tc TraceContext, mode string,
+	resp types.ValidateResponse, v inputVerdict) {
 	fire := func(eventType hooks.EventType, data map[string]interface{}) {
 		hm.Fire(hooks.Event{
 			Type: eventType, RequestID: tc.RequestID, TenantID: tc.TenantID, Profile: resp.Profile,
 			TraceID: tc.TraceID, SpanID: tc.SpanID, Data: data, Ctx: ctx,
 		})
 	}
-	for _, ev := range newVerdict(resp).events(tc) {
+	for _, ev := range v.events(tc) {
 		pub.Publish(ev)
-		fire(hooks.EventType(ev.EventType), map[string]interface{}{"score": resp.PromptCheck.RiskScore})
+		data := map[string]interface{}{"score": resp.PromptCheck.RiskScore}
+		if id, ok := ev.Data["filter_id"]; ok {
+			data["filter_id"], data["reason"] = id, ev.Data["reason"]
+		}
+		fire(hooks.EventType(ev.EventType), data)
 	}
 	pub.Publish(EventInputValidated(tc, resp.Status, resp.PromptCheck.RiskScore, mode))
 	if len(resp.ExceptionsApplied) > 0 {

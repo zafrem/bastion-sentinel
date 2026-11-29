@@ -78,6 +78,22 @@ func watch(m *hooks.Manager) *hookLog {
 	return h
 }
 
+func (h *hookLog) count(t string) int {
+	// Hooks run on their own goroutines.
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		h.mu.Lock()
+		n := h.fired[hooks.EventType(t)]
+		h.mu.Unlock()
+		if n > 0 {
+			break
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.fired[hooks.EventType(t)]
+}
+
 func (h *hookLog) counts() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

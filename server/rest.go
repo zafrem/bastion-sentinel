@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +16,6 @@ import (
 	"github.com/zafrem/bastion-sentinel/config"
 	"github.com/zafrem/bastion-sentinel/engine"
 	"github.com/zafrem/bastion-sentinel/hooks"
-	"github.com/zafrem/bastion-sentinel/industry"
 	"github.com/zafrem/bastion-sentinel/types"
 )
 
@@ -23,20 +23,19 @@ const maxBodyBytes = 1 << 20 // 1 MB
 
 // REST is the HTTP server for Bastion-Sentinel.
 type REST struct {
-	mu          sync.RWMutex
-	val         cache.Validator
-	cacheRef    cache.Cache
-	cfg         *config.Config
-	cfgPath     string
-	started     time.Time
-	srv         *http.Server
-	log         *slog.Logger
-	notifier    *Notifier
-	outputEng   *engine.OutputEngine
-	pub         *EventPublisher
-	hm          *hooks.Manager
-	industryReg *industry.Registry
-	onReload    func(*config.Config, cache.Validator)
+	mu        sync.RWMutex
+	val       cache.Validator
+	cacheRef  cache.Cache
+	cfg       *config.Config
+	cfgPath   string
+	started   time.Time
+	srv       *http.Server
+	log       *slog.Logger
+	notifier  *Notifier
+	outputEng *engine.OutputEngine
+	pub       *EventPublisher
+	hm        *hooks.Manager
+	onReload  func(*config.Config, cache.Validator)
 }
 
 // OnReload sets what is also told of a configuration reloaded through POST /v1/config/reload, such as the gRPC
@@ -58,17 +57,16 @@ func NewREST(cfg *config.Config, val cache.Validator, c cache.Cache, cfgPath str
 	}
 
 	s := &REST{
-		cfg:         cfg,
-		val:         val,
-		cacheRef:    c,
-		cfgPath:     cfgPath,
-		started:     time.Now(),
-		log:         log,
-		notifier:    notifier,
-		outputEng:   outEng,
-		pub:         pub,
-		hm:          hooks.New(),
-		industryReg: buildIndustryRegistry(cfg),
+		cfg:       cfg,
+		val:       val,
+		cacheRef:  c,
+		cfgPath:   cfgPath,
+		started:   time.Now(),
+		log:       log,
+		notifier:  notifier,
+		outputEng: outEng,
+		pub:       pub,
+		hm:        hooks.New(),
 	}
 
 	mux := http.NewServeMux()
@@ -208,93 +206,6 @@ func (s *REST) handleValidate(w http.ResponseWriter, r *http.Request) {
 		Options:   opts,
 	})
 
-	// Run industry blocking filters after core (only if core didn't already block).
-	if resp.Status != types.StatusBlocked {
-		tenantID := req.Metadata["tenant_id"]
-		s.mu.RLock()
-		iReg := s.industryReg
-		s.mu.RUnlock()
-		if iReg != nil {
-			for _, f := range iReg.FiltersForTenant(tenantID) {
-				decision, ferr := f.Filter(r.Context(), industry.FilterRequest{
-					Text:     req.Query,
-					TenantID: tenantID,
-					UserID:   req.Metadata["user_id"],
-					Metadata: req.Metadata,
-				})
-				if ferr != nil {
-					s.log.Warn("industry filter error", "filter_id", f.ID(), "err", ferr)
-					continue
-				}
-				// A scoped exception can exempt one industry filter for this tenant.
-				if (decision.Action == industry.FilterBlock && !decision.Allowed) ||
-					decision.Action == industry.FilterRedact || decision.Action == industry.FilterFlag {
-					if excID, ok := engine.Allowed("sentinel.industry:"+f.ID(), tenantID, req.Metadata["user_id"]); ok {
-						etc := extractTraceContext(
-							r.Header.Get("X-Trace-ID"), r.Header.Get("X-Span-ID"),
-							r.Header.Get("X-Parent-Span-ID"), tenantID,
-							req.Metadata["user_id"], req.RequestID,
-						)
-						etc.Profile = resp.Profile
-						s.pub.Publish(EventExceptionApplied(etc, []string{excID}))
-						resp.ExceptionsApplied = append(resp.ExceptionsApplied, excID)
-						continue
-					}
-				}
-				switch decision.Action {
-				case industry.FilterBlock:
-					if !decision.Allowed {
-						itc := extractTraceContext(
-							r.Header.Get("X-Trace-ID"), r.Header.Get("X-Span-ID"),
-							r.Header.Get("X-Parent-Span-ID"), tenantID,
-							req.Metadata["user_id"], req.RequestID,
-						)
-						itc.Profile = resp.Profile
-						s.pub.Publish(EventIndustryFilterBlocked(itc, f.ID(), decision.Reason))
-						s.hm.Fire(hooks.Event{
-							Type: hooks.EventIndustryFilterBlocked, RequestID: req.RequestID,
-							TenantID: tenantID,
-							Profile:  resp.Profile,
-							Data:     map[string]interface{}{"filter_id": f.ID(), "reason": decision.Reason},
-							Ctx:      r.Context(),
-						})
-						s.mu.RLock()
-						detail := s.cfg.UserNotice.Detail
-						s.mu.RUnlock()
-						writeErrorWithNotice(w, http.StatusUnprocessableEntity, "INDUSTRY_FILTER_BLOCKED",
-							decision.Reason, types.NewNotice(detail, types.NoticeBlocked, types.CodeIndustryPolicy, req.RequestID, 0))
-						return
-					}
-				case industry.FilterRedact:
-					w.Header().Set("X-Industry-Redacted", f.ID())
-					itc := extractTraceContext(
-						r.Header.Get("X-Trace-ID"), r.Header.Get("X-Span-ID"),
-						r.Header.Get("X-Parent-Span-ID"), tenantID,
-						req.Metadata["user_id"], req.RequestID,
-					)
-					itc.Profile = resp.Profile
-					s.pub.Publish(EventIndustryFilterRedacted(itc, f.ID(), decision.Reason))
-					s.hm.Fire(hooks.Event{
-						Type: hooks.EventIndustryFilterRedacted, RequestID: req.RequestID,
-						TenantID: tenantID,
-						Profile:  resp.Profile,
-						Data:     map[string]interface{}{"filter_id": f.ID(), "reason": decision.Reason},
-						Ctx:      r.Context(),
-					})
-				case industry.FilterFlag:
-					w.Header().Set("X-Industry-Flag", decision.Reason)
-					s.hm.Fire(hooks.Event{
-						Type: hooks.EventIndustryFilterFlagged, RequestID: req.RequestID,
-						TenantID: tenantID,
-						Profile:  resp.Profile,
-						Data:     map[string]interface{}{"filter_id": f.ID(), "reason": decision.Reason},
-						Ctx:      r.Context(),
-					})
-				}
-			}
-		}
-	}
-
 	observeInput(string(resp.Status), resp.Profile, resp.ProcessingTimeMs, resp.PromptCheck.RiskScore)
 	s.log.Info("validate",
 		"request_id", logSafe(resp.RequestID),
@@ -318,8 +229,13 @@ func (s *REST) handleValidate(w http.ResponseWriter, r *http.Request) {
 		req.RequestID,
 	)
 	tc.Profile = resp.Profile
-	recordInput(r.Context(), s.pub, s.hm, tc, "full", resp)
+	recordInput(r.Context(), s.pub, s.hm, tc, "full", resp, newVerdict(resp))
 
+	setIndustryHeaders(w, resp)
+	if f, ok := resp.IndustryBlock(); ok {
+		refuseForIndustry(w, f, resp.Notice)
+		return
+	}
 	httpStatus := http.StatusOK
 	if resp.Status == types.StatusBlocked {
 		httpStatus = http.StatusForbidden
@@ -397,7 +313,7 @@ func (s *REST) handleBatch(w http.ResponseWriter, r *http.Request) {
 	for i, resp := range resps {
 		results[i] = toAPIResponse(resp)
 		observeInput(string(resp.Status), resp.Profile, resp.ProcessingTimeMs, resp.PromptCheck.RiskScore)
-		recordInput(r.Context(), s.pub, s.hm, traces[i], "batch", resp)
+		recordInput(r.Context(), s.pub, s.hm, traces[i], "batch", resp, newVerdict(resp))
 		if resp.Status == types.StatusPassed {
 			passed++
 		} else {
@@ -540,6 +456,8 @@ type apiResponse struct {
 	// UserNotice is safe to show the end user; the detail above is for the integrator.
 	UserNotice        *types.UserNotice `json:"user_notice,omitempty"`
 	ExceptionsApplied []string          `json:"exceptions_applied,omitempty"`
+	// Industry lists what the industry filters did about the query.
+	Industry []types.IndustryFinding `json:"industry,omitempty"`
 	// Profile is the policy profile the request was held to (empty: the base configuration).
 	Profile string `json:"profile,omitempty"`
 }
@@ -576,6 +494,7 @@ func toAPIResponse(resp types.ValidateResponse) apiResponse {
 		ProcessingTimeMs:  resp.ProcessingTimeMs,
 		UserNotice:        resp.Notice,
 		ExceptionsApplied: resp.ExceptionsApplied,
+		Industry:          resp.Industry,
 		Profile:           resp.Profile,
 		Checks: checksJSON{
 			PromptInjection: promptCheckJSON{
@@ -610,6 +529,23 @@ type errResp struct {
 
 func writeErrorWithNotice(w http.ResponseWriter, status int, code, message string, n *types.UserNotice) {
 	writeJSON(w, status, errResp{Error: http.StatusText(status), Code: code, Message: message, UserNotice: n})
+}
+
+// setIndustryHeaders names the filters that redacted a single request's query, and why one flagged it.
+func setIndustryHeaders(w http.ResponseWriter, resp types.ValidateResponse) {
+	for _, f := range resp.Industry {
+		switch f.Action {
+		case types.IndustryRedacted:
+			w.Header().Add("X-Industry-Redacted", f.FilterID)
+		case types.IndustryFlagged:
+			w.Header().Add("X-Industry-Flag", f.Reason)
+		}
+	}
+}
+
+// refuseForIndustry answers a single request that an industry filter, and nothing else, blocked.
+func refuseForIndustry(w http.ResponseWriter, f types.IndustryFinding, n *types.UserNotice) {
+	writeErrorWithNotice(w, http.StatusUnprocessableEntity, "INDUSTRY_FILTER_BLOCKED", f.Reason, n)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -785,6 +721,7 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 	// Scan each retrieved document for indirect injection.
 	docFindings := make([]documentFinding, 0, len(req.RetrievedDocuments))
 	verdict := newVerdict(queryResp)
+	processing, exceptions := queryResp.ProcessingTimeMs, slices.Clone(queryResp.ExceptionsApplied)
 	for i, doc := range req.RetrievedDocuments {
 		docResp := val.Validate(types.ValidateRequest{
 			RequestID: fmt.Sprintf("%s-doc-%d", req.RequestID, i),
@@ -794,6 +731,8 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 			Options:   opts,
 		})
 		verdict.addDocument(docResp)
+		processing += docResp.ProcessingTimeMs
+		exceptions = append(exceptions, docResp.ExceptionsApplied...)
 		if docResp.PromptCheck.RiskScore > suspicionScore || docResp.Status == types.StatusBlocked {
 			blocked := docResp.Status == types.StatusBlocked
 			docFindings = append(docFindings, documentFinding{
@@ -821,15 +760,20 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 		verdict.block(reasonHoneyToken)
 	}
 
-	for _, ev := range verdict.events(tc) {
-		s.pub.Publish(ev)
-	}
 	finalStatus := queryResp.Status
 	if verdict.blocked {
 		finalStatus = types.StatusBlocked
 	}
-	s.pub.Publish(EventInputValidated(tc, finalStatus, queryResp.PromptCheck.RiskScore, "contextual"))
-	s.pub.Publish(EventPipelineRoutingDecided(tc, "contextual", "input_validated"))
+	// The request as a whole: the query's response, with the outcome and the exceptions of all that came with it.
+	whole := queryResp
+	whole.Status, whole.ProcessingTimeMs = finalStatus, processing
+	slices.Sort(exceptions)
+	whole.ExceptionsApplied = slices.Compact(exceptions)
+	observeInput(string(whole.Status), whole.Profile, whole.ProcessingTimeMs, whole.PromptCheck.RiskScore)
+	worst := whole
+	worst.PromptCheck = verdict.prompt // a notification is about the injection, wherever it was
+	s.notifier.Notify(worst)
+	recordInput(r.Context(), s.pub, s.hm, tc, "contextual", whole, verdict)
 
 	s.log.Info("validate_contextual",
 		"request_id", logSafe(req.RequestID),
@@ -839,12 +783,16 @@ func (s *REST) handleValidateWithContext(w http.ResponseWriter, r *http.Request)
 		"doc_findings", len(docFindings),
 	)
 
+	setIndustryHeaders(w, queryResp)
+	if f, ok := queryResp.IndustryBlock(); ok && verdict.onlyIndustry() {
+		refuseForIndustry(w, f, queryResp.Notice)
+		return
+	}
 	httpStatus := http.StatusOK
 	if finalStatus == types.StatusBlocked {
 		httpStatus = http.StatusForbidden
 	}
-	base := toAPIResponse(queryResp)
-	base.Status = string(finalStatus)
+	base := toAPIResponse(whole)
 	writeJSON(w, httpStatus, contextualValidateResp{
 		apiResponse:      base,
 		DocumentFindings: docFindings,
@@ -1065,25 +1013,3 @@ func (s *REST) handleOutputBatch(w http.ResponseWriter, r *http.Request) {
 // buildIndustryRegistry constructs an IndustryFilterRegistry from the config.
 // Only blocking-mode filters are registered here; async filters would be
 // registered as HookManager handlers in a future extension.
-func buildIndustryRegistry(cfg *config.Config) *industry.Registry {
-	reg := industry.NewRegistry()
-	if !cfg.Industry.Enabled {
-		return reg
-	}
-	for _, fc := range cfg.Industry.Filters {
-		if fc.Mode == "async" {
-			continue
-		}
-		if fc.Builtin != "" {
-			f := industry.NewBuiltinWithOverrides(fc.Builtin, fc.ActionOnMatch, fc.Patterns, fc.Keywords)
-			if f != nil {
-				reg.RegisterFilter(f)
-			}
-		}
-		// PluginPath support (future: use plugin.Open)
-	}
-	for tenantID, tc := range cfg.Industry.TenantOverrides {
-		reg.SetTenantFilters(tenantID, tc.Filters)
-	}
-	return reg
-}

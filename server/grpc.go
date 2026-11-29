@@ -220,7 +220,7 @@ func (g *GRPC) Validate(ctx context.Context, req *sentinelv1.ValidateRequest) (*
 
 	// Emit Foundation events (doc 02).
 	tc := traceFromGRPCCtx(ctx).about(req.GetMetadata(), resp.RequestID, resp.Profile)
-	recordInput(ctx, g.pub, g.hm, tc, "grpc", resp)
+	recordInput(ctx, g.pub, g.hm, tc, "grpc", resp, newVerdict(resp))
 
 	return toProtoResponse(resp), nil
 }
@@ -245,7 +245,7 @@ func (g *GRPC) ValidateInputStream(stream sentinelv1.SentinelService_ValidateInp
 
 		g.notifier.Notify(resp)
 		tc := headerTrace(stream.Context()).about(req.GetMetadata(), resp.RequestID, resp.Profile)
-		recordInput(stream.Context(), g.pub, g.hm, tc, "stream", resp)
+		recordInput(stream.Context(), g.pub, g.hm, tc, "stream", resp, newVerdict(resp))
 
 		if err := stream.Send(toProtoResponse(resp)); err != nil {
 			return err
@@ -358,7 +358,7 @@ func (g *GRPC) ValidateBatch(ctx context.Context, req *sentinelv1.BatchRequest) 
 		observeInput(string(resp.Status), resp.Profile, resp.ProcessingTimeMs, resp.PromptCheck.RiskScore)
 		// Each item gets its own trace unless the caller named one.
 		tc := headerTrace(ctx).about(req.Requests[i].GetMetadata(), resp.RequestID, resp.Profile)
-		recordInput(ctx, g.pub, g.hm, tc, "batch", resp)
+		recordInput(ctx, g.pub, g.hm, tc, "batch", resp, newVerdict(resp))
 		if resp.Status == types.StatusPassed {
 			passed++
 		} else {
@@ -420,11 +420,17 @@ func toProtoResponse(resp types.ValidateResponse) *sentinelv1.ValidateResponse {
 		pbStatus = sentinelv1.ValidateResponse_ERROR
 	}
 
+	message := resp.ErrorMessage
+	if f, ok := resp.IndustryBlock(); ok {
+		// The message has no field for a filter's finding; this says why a request that passed the core checks is blocked.
+		message = "INDUSTRY_FILTER_BLOCKED: " + f.Reason
+	}
+
 	return &sentinelv1.ValidateResponse{
 		RequestId:        resp.RequestID,
 		Status:           pbStatus,
 		ProcessingTimeMs: float32(resp.ProcessingTimeMs),
-		ErrorMessage:     resp.ErrorMessage,
+		ErrorMessage:     message,
 		Profile:          resp.Profile,
 		Timestamp:        resp.Timestamp.UTC().Format(time.RFC3339Nano),
 		PromptCheck: &sentinelv1.PromptCheck{

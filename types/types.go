@@ -46,6 +46,8 @@ type ValidateResponse struct {
 	Notice *UserNotice `json:",omitempty"`
 	// ExceptionsApplied lists IDs of exceptions that exempted a rule on this request.
 	ExceptionsApplied []string `json:",omitempty"`
+	// Industry lists what the industry filters did about the query.
+	Industry []IndustryFinding `json:",omitempty"`
 	// Profile is the policy profile this request was held to; empty for the base configuration.
 	Profile string `json:",omitempty"`
 }
