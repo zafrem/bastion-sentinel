@@ -304,13 +304,16 @@ industry:
       action_on_match: redact
   tenant_overrides:
     lab-tenant:
-      filters: [hipaa]         # the builtin names; an empty list means none
+      filters: [hipaa]         # ids or builtin names; [] means none
 ```
 
-Name the filters in `tenant_overrides` by their `builtin` name, not by an `id` you gave them: a name that matches no
-filter is ignored. `patterns` (or `keywords` for `itar`) replace a filter's built-in set. A filter with `mode: async`
-does nothing yet. A reload applies a changed section to every input check. Switch one filter off for a tenant for a
-limited time with the exception rule `sentinel.industry:<builtin>`.
+A tenant listed in `tenant_overrides` gets the filters its list names, in that order, instead of all of them. Name a
+filter by the `id` you gave it, or by its `builtin` name, which selects every entry of that builtin. Sentinel refuses
+to start, or to reload, when a list names no configured filter or when a tenant's entry has no `filters` list.
+
+`patterns` (or `keywords` for `itar`) replace a filter's built-in set; keywords match whatever the capitals. A filter
+with `mode: async` does nothing yet. A reload applies a changed section to every input check. Switch one filter off for
+a tenant for a limited time with the exception rule `sentinel.industry:<builtin>`.
 
 ### `cache`
 

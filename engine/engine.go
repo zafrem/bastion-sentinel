@@ -37,8 +37,12 @@ func New(cfg *config.Config) (*Engine, error) {
 	if err := cfg.CheckPolicy(); err != nil {
 		return nil, err
 	}
+	filters, err := buildIndustryRegistry(cfg)
+	if err != nil {
+		return nil, err
+	}
 	e := &Engine{byProfile: map[string]*inputEngine{}, tenants: cfg.Policy.Tenants, def: cfg.Policy.DefaultProfile,
-		industry: buildIndustryRegistry(cfg)}
+		industry: filters}
 	for _, name := range append([]string{""}, cfg.ProfileNames()...) {
 		pc, err := cfg.ProfileConfig(name)
 		if err != nil {

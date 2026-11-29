@@ -84,7 +84,12 @@ var DefaultITARKeywords = []string{
 
 // NewITARFilter builds an ITAR filter; override keywords replace DefaultITARKeywords.
 func NewITARFilter(action FilterAction, keywords ...string) *ITARFilter {
-	return &ITARFilter{action: action, keywords: orDefaultPatterns(keywords, DefaultITARKeywords)}
+	// The text is compared in lower case, so the keywords are too.
+	var lower []string
+	for _, kw := range orDefaultPatterns(keywords, DefaultITARKeywords) {
+		lower = append(lower, strings.ToLower(kw))
+	}
+	return &ITARFilter{action: action, keywords: lower}
 }
 
 func (f *ITARFilter) ID() string    { return "itar" }

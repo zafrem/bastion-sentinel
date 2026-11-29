@@ -602,6 +602,9 @@ func quickRequest(eng *engine.Engine, query, tenantID, userID string) types.Vali
 }
 
 func injectionReason(resp types.ValidateResponse) string {
+	if f, ok := resp.IndustryBlock(); ok {
+		return "Industry filter: " + f.Reason
+	}
 	if resp.PromptCheck.Status == types.StatusBlocked {
 		if len(resp.PromptCheck.MatchedPatterns) > 0 {
 			return "Pattern match"

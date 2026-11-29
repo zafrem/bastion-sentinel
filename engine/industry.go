@@ -4,7 +4,11 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/zafrem/bastion-sentinel/config"
@@ -12,27 +16,47 @@ import (
 	"github.com/zafrem/bastion-sentinel/types"
 )
 
-func buildIndustryRegistry(cfg *config.Config) *industry.Registry {
+// buildIndustryRegistry sets up the configured filters. It refuses a tenant list that would, without saying so, leave
+// the tenant with fewer filters than it asks for.
+func buildIndustryRegistry(cfg *config.Config) (*industry.Registry, error) {
 	reg := industry.NewRegistry()
 	if !cfg.Industry.Enabled {
-		return reg
+		return reg, nil
 	}
+	// known holds the names a tenant list may use.
+	known := map[string]bool{}
 	for _, fc := range cfg.Industry.Filters {
 		if fc.Mode == "async" {
+			// Listing an audit-only filter is allowed, though none does anything yet.
+			known[fc.ID], known[fc.Builtin] = true, true
 			continue
 		}
 		if fc.Builtin != "" {
 			f := industry.NewBuiltinWithOverrides(fc.Builtin, fc.ActionOnMatch, fc.Patterns, fc.Keywords)
 			if f != nil {
-				reg.RegisterFilter(f)
+				reg.RegisterFilterAs(fc.ID, f)
+				known[fc.ID], known[f.ID()] = true, true
 			}
 		}
 		// PluginPath support (future: use plugin.Open)
 	}
-	for tenantID, tc := range cfg.Industry.TenantOverrides {
-		reg.SetTenantFilters(tenantID, tc.Filters)
+	delete(known, "") // an entry without an id or a builtin has no such name
+	for _, tenantID := range slices.Sorted(maps.Keys(cfg.Industry.TenantOverrides)) {
+		names := cfg.Industry.TenantOverrides[tenantID].Filters
+		where := "industry.tenant_overrides." + tenantID
+		// "filters: []" gives a tenant none. A missing or misspelt key reads as nil, which is not taken to mean that.
+		if names == nil {
+			return nil, fmt.Errorf("%s: list its filters, or write \"filters: []\" to give it none", where)
+		}
+		for _, name := range names {
+			if !known[name] {
+				return nil, fmt.Errorf("%s: no filter is named %q (names: %s)", where, name,
+					strings.Join(slices.Sorted(maps.Keys(known)), ", "))
+			}
+		}
+		reg.SetTenantFilters(tenantID, names)
 	}
-	return reg
+	return reg, nil
 }
 
 // applyIndustry runs the tenant's industry filters, in order of priority, on a query that passed the core checks.
