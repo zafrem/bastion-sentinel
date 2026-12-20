@@ -179,3 +179,7 @@ Measured on one Apple M6 laptop, engine only (`go test ./engine -run '^$' -bench
 
 ## License
 Apache License 2.0
+
+---
+
+References: [Prompt Injection Defense](https://codeforlife.dev/bastion-rag-1-sentinel-prompt-injection-defense/) ([KO](https://codeforlife.dev/bastion-rag-1-sentinel-%ed%94%84%eb%a1%ac%ed%94%84%ed%8a%b8-%ec%9d%b8%ec%a0%9d%ec%85%98-%eb%b0%a9%ec%96%b4/)) · [Metadata Filtering](https://codeforlife.dev/bastion-rag-1-sentinel-metadata-filtering/) ([KO](https://codeforlife.dev/bastion-rag-1-sentinel-%eb%a9%94%ed%83%80%eb%8d%b0%ec%9d%b4%ed%84%b0-%ed%95%84%ed%84%b0%eb%a7%81/)) · [Bastion-RAG](https://codeforlife.dev/bastion-project-security-rag/) · [codeforlife.dev](https://codeforlife.dev/)
